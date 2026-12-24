@@ -1,0 +1,12 @@
+# G4 activation and review checklist
+
+Do not enable production flags until reviewed migrations, backups, storage encryption and retention are verified. G3 real run gates remain independent.
+
+1. Apply reviewed migrations 0026–0029 (equivalent Alembic in disposable CI). Confirm private storage, Page permissions and retention. Enable AI_EVIDENCE_ENABLED only after privacy review.
+2. Register official source bytes and reviewed text using app.policy_register. See BANGLADESH_POLICY_SOURCES.md. Confirm rights, exact consolidated text, historical effective dates, amendments and independent legal review. No seeded approvals.
+3. Build and activate app.policy_retrieval indexes. pgvector must be provisioned before 0028 for vector mode; existing lexical-only deployments need reviewed extension/table provisioning. Reviewed 1536-dimensional embedding manifests and same-model query vectors are supported; automatic embedding-provider calls are not configured. Lexical-only mode is explicit. Enable AI_POLICY_ENABLED after retrieval and citation evaluation.
+4. Install Pango, fontconfig and Noto Sans Bengali (Ubuntu/Debian: fonts-noto-core libpango-1.0-0 libpangoft2-1.0-0). Deploy Python dependencies. Verify Bengali rendering and font coverage in actual runtime. Enable AI_REPORTS_ENABLED and run python -m app.a4_reports. Local report mode needs no AI key. Paid A4 additionally needs AI_OPENAI_API_KEY, AI_A4_ENABLED, AI_A4_DATA_TRANSFER_APPROVED, AI_A4_MODEL_REVISION, separately reviewed model/price and owner transfer approvals matching a4_provider.PROMPT_KEY, and workspace budget. No automatic model selection or charge.
+5. On Cases screen, review incident, select 1–25 exact evidence items and open case. Select 1–10 retained snapshots, provide incident applicability date, optional public legal terms, factual note and requested action. Prepare local or reviewed A4 draft. Preview exact report version and compare, download PDF, record internal human review. New report version supersedes earlier decision. Nothing authorizes external delivery; G5 handles exact-package approval.
+6. Ambiguous paid report dispatch holds the reservation and blocks new case report jobs until operator reconciliation. No repeated paid request. Expired evidence/withdrawn law blocks report reads and download; physical privacy disposal and production restore verification require G6 operator review.
+
+No production deployment or source/legal approval was performed in G4 CI. All fixtures are synthetic and never genuine evidence.

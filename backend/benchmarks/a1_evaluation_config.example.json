@@ -1,0 +1,14 @@
+{
+  "model_id": "",
+  "revision": "",
+  "price_source": "",
+  "price_verified_on": "",
+  "rates": {
+    "input_tokens": "",
+    "cached_input_tokens": "",
+    "output_tokens": ""
+  },
+  "max_input_tokens": 32768,
+  "max_output_tokens": 1024,
+  "max_direct_usd": ""
+}

@@ -1,0 +1,14 @@
+# Gemini unpaid synthetic demonstration (first integration)
+
+This change is deliberately separate from real Facebook processing. Google unpaid terms prohibit personal/sensitive/confidential inputs and use project-level quotas. All configured credentials must be from one authorized unbilled project. No quota evasion, safety filter bypass, real Facebook inputs or paid calls. A declared free project is operator-attested, not verified by code; do not attach a billed project. Google terms: https://ai.google.dev/gemini-api/terms ; project quotas: https://ai.google.dev/gemini-api/docs/rate-limits ; API limits terms: https://developers.google.com/terms .
+
+Copy the Gemini section from backend/.env.example to backend/.env (never commit real credentials). Set GEMINI_API_KEY to one key or comma-separated keys, up to 100 distinct valid credentials, all same project. Set the exact available model ID and expected modelVersion returned by that model's documented response, and explicit positive RPM/RPD/TPM limits no greater than your AI Studio quota. Conservative token reservations are 34816 per diagnostic; if project TPM is smaller, do not enable execution without reviewing a smaller evaluated request bound. Limits are shared across all configured models/credentials on one local host. Do not run this diagnostic on multiple hosts or delete its quota journal to reset limits.
+
+With backend dependencies and ffmpeg installed, from backend:
+- python -m benchmarks.gemini_demo --stage text (offline plan, no provider call)
+- python -m benchmarks.gemini_demo --stage text --execute (explicit synthetic call)
+- Repeat for image, gif, video, report, copilot as quota permits.
+
+The A1/A2 request builders and output validators are reused, including generated media through existing GIF/video decoders. A4/A5 reuse constrained reference selectors; A3 remains local. No claim of full native video coverage, legal approval, or autonomous tool execution. Real Gemini usage counters are emitted separately from the OpenAI financial ledger. A safety refusal is no-result; no retry with another key. Only a confirmed structured API_KEY_INVALID rejection can switch credentials, and each attempted request consumes local quota. 429 pauses the entire pool. Timeouts, 5xx, malformed/uncertain receipts stop dispatch and hold the durable local journal. Review actual provider records before any subsequent dispatch; no automated reset. Keep eval_runs private. No provider request or actual secret in CI.
+
+Remaining: Gemini integration into durable real-data workers/registry/financial receipt contracts, approved transfer/privacy terms for any real data, live key/model evaluation, and manual UI activation. The existing OpenAI path stays unchanged; do not paste Gemini keys into AI_OPENAI_API_KEY. No public Meta approval required for private demo. No database migration or production configuration change by this PR.

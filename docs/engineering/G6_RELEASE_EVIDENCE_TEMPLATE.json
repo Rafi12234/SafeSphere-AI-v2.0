@@ -1,0 +1,159 @@
+{
+  "schema": "ss-release-evidence-v1",
+  "channel": "private",
+  "commit": "",
+  "gates": {
+    "exact_commit_ci": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "schema_and_backup": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "private_object_restore": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "authorized_page_live": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "paid_model_eval": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "legal_rag_review": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "manual_ui_acceptance": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "retention_and_privacy": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "billing_reconciliation": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "worker_alerts": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "scale_acceptance": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "telegram_live": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "meta_app_review": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "unrelated_authorized_page": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "provider_data_terms": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "tax_payment_review": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "public_security_review": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "public_legal_terms": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    },
+    "operations_slo": {
+      "status": "pending",
+      "reviewer_role": "",
+      "reviewed_at": "",
+      "commit": "",
+      "artifact": "",
+      "sha256": ""
+    }
+  }
+}

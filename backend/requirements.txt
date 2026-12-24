@@ -1,0 +1,22 @@
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30,<1
+sqlalchemy>=2.0,<3
+psycopg[binary]>=3.2,<4
+pydantic[email]>=2.9,<3
+pydantic-settings>=2.5,<3
+pwdlib[argon2]>=0.2,<1
+PyJWT>=2.9,<3
+python-dotenv>=1.0,<2
+alembic>=1.13,<2
+httpx>=0.27,<1
+cryptography>=43,<50
+boto3>=1.36,<2
+
+# SS-019 decoder; review security releases before deployment.
+Pillow==13.0.0
+
+# SS-026 static Bengali-capable PDF renderer; Pango and Noto Sans Bengali required.
+weasyprint==70.0
+
+# Windows IANA timezone support for Gemini quota journal.
+tzdata>=2025.1

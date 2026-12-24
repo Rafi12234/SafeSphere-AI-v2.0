@@ -1,0 +1,83 @@
+name: SafeSphere synthetic scale
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/benchmarks/**'
+      - 'backend/alembic/**'
+      - 'database/**'
+      - 'backend/app/ingestion.py'
+      - 'backend/app/stored_media.py'
+      - 'backend/app/media_*.py'
+      - 'backend/app/progress_statistics.py'
+      - 'backend/app/db.py'
+      - '.github/workflows/scale.yml'
+jobs:
+  scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: safesphere_bench
+          POSTGRES_PASSWORD: isolated-benchmark-only
+          POSTGRES_DB: safesphere_bench
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U safesphere_bench -d safesphere_bench"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 6
+    env:
+      DATABASE_URL: postgresql+psycopg://safesphere_bench:isolated-benchmark-only@localhost:5432/safesphere_bench
+      JWT_SECRET: ci-only-benchmark-secret-at-least-32-characters
+      APP_ORIGIN: http://localhost:3000
+      COOKIE_SECURE: 'false'
+      COMMENT_INGESTION_ENABLED: 'true'
+      SAFESPHERE_RUN_SCALE_BENCH: '1'
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+      # The fixture loads several GB of WAL in minutes. Keep normal durable
+      # writes enabled, but size the disposable database's checkpoint budget.
+      - name: Configure and verify isolated benchmark WAL capacity
+        env:
+          PGPASSWORD: isolated-benchmark-only
+        run: |
+          psql -h localhost -U safesphere_bench -d safesphere_bench -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET max_wal_size = '4GB'"
+          psql -h localhost -U safesphere_bench -d safesphere_bench -v ON_ERROR_STOP=1 -c "SELECT pg_reload_conf()"
+          for attempt in 1 2 3 4 5; do
+            value=$(psql -h localhost -U safesphere_bench -d safesphere_bench -Atc "SHOW max_wal_size")
+            if [ "$value" = "4GB" ]; then break; fi
+            sleep 1
+          done
+          test "$value" = "4GB"
+          psql -h localhost -U safesphere_bench -d safesphere_bench -v ON_ERROR_STOP=1 -c "SELECT name, setting, unit FROM pg_settings WHERE name IN ('max_wal_size','checkpoint_timeout','checkpoint_completion_target','fsync','synchronous_commit','full_page_writes') ORDER BY name"
+      - name: Initialize isolated PostgreSQL
+        env:
+          PGPASSWORD: isolated-benchmark-only
+        run: |
+          psql -h localhost -U safesphere_bench -d safesphere_bench -v ON_ERROR_STOP=1 -f ../database/SafeSphere_AI_Database_Schema_v1.sql
+          python -m alembic stamp 0001_baseline
+          python -m alembic upgrade head
+      - name: Run 100K 500K 1M synthetic benchmark
+        run: python -m benchmarks.scale_baseline
+      - name: Upload measured report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ss047-scale-report
+          path: backend/scale-report.json
+          if-no-files-found: warn

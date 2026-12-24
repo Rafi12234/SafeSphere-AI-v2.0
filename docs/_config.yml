@@ -1,0 +1,9 @@
+# GitHub Pages (Settings > Pages > Deploy from a branch: main /docs).
+# A public legal-information site; NOT the SafeSphere SaaS application.
+title: SafeSphere AI
+description: Privacy, terms of service, and user-data deletion instructions
+theme: jekyll-theme-cayman
+markdown: kramdown
+# Keep the public legal site separate from engineering documentation.
+exclude:
+  - engineering

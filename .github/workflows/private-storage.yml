@@ -1,0 +1,81 @@
+name: SafeSphere private storage integration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/app/**'
+      - 'backend/tests/test_private_storage_integration.py'
+      - 'backend/alembic/**'
+      - 'backend/requirements*.txt'
+      - 'database/**'
+      - '.github/workflows/private-storage.yml'
+  workflow_dispatch:
+
+jobs:
+  private-storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: safesphere_media_ci
+          POSTGRES_PASSWORD: disposable-media-db-only
+          POSTGRES_DB: safesphere_media_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U safesphere_media_ci -d safesphere_media_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql+psycopg://safesphere_media_ci:disposable-media-db-only@localhost:5432/safesphere_media_ci
+      JWT_SECRET: isolated-media-ci-jwt-at-least-32-characters
+      APP_ORIGIN: http://localhost:3000
+      COOKIE_SECURE: 'false'
+      SAFESPHERE_RUN_DB_TESTS: '1'
+      SAFESPHERE_RUN_S3_TESTS: '1'
+      SAFESPHERE_RUN_BROWSER_TESTS: '1'
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Install real video decoder and benchmark generator
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-core libpango-1.0-0 libpangoft2-1.0-0 poppler-utils
+      - name: Install pinned Chromium test tooling
+        run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+      - name: Initialize disposable PostgreSQL
+        env:
+          PGPASSWORD: disposable-media-db-only
+        run: |
+          psql -h localhost -U safesphere_media_ci -d safesphere_media_ci -v ON_ERROR_STOP=1 -f ../database/SafeSphere_AI_Database_Schema_v1.sql
+          python -m alembic stamp 0001_baseline
+          python -m alembic upgrade head
+      - name: Start isolated private S3-compatible storage
+        run: |
+          docker run -d --name safesphere-silo -p 127.0.0.1:9000:9000 \
+            -e MINIO_ROOT_USER=media-ci-access -e MINIO_ROOT_PASSWORD=media-ci-secret-only \
+            docker.io/pgsty/silo:RELEASE.2026-12-07T07-00-00Z server /data
+          for i in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:9000/minio/health/ready; then exit 0; fi
+            sleep 1
+          done
+          docker logs safesphere-silo
+          exit 1
+      - name: Test real private object transport and scoped capture/playback
+        run: python -m pytest -q -s tests/test_private_storage_integration.py
+      - name: Remove isolated storage container
+        if: always()
+        run: docker rm -f safesphere-silo || true
