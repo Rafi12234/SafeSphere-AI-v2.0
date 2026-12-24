@@ -14,9 +14,18 @@ from .provider_projection import project
 
 PROVIDER="gemini_free"
 PII=re.compile(r"https?://|www\.|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|(?<!\d)(?:\+?\d[\d .()-]{7,}\d)(?!\d)",re.I)
+
+
+def text_only(s):
+    return (getattr(s, "safesphere_profile", None) == "hackathon"
+            and getattr(s, "ai_real_provider", None) == PROVIDER
+            and getattr(s, "gemini_free_text_only", False))
+
+
 def enabled(s):
     try:
         return bool(s.safesphere_profile=="hackathon" and s.ai_real_provider==PROVIDER and s.gemini_free_real_content_enabled
+            and (not text_only(s) or (s.gemini_free_project_confirmed and s.ai_a1_data_transfer_approved))
             and not s.gemini_demo_enabled and g.keys(s) and g.MODEL.fullmatch(s.gemini_model)
             and g.MODEL.fullmatch(s.gemini_expected_model_version) and not s.ai_a1_escalation_enabled
             and s.ai_a1_microbatch_size==1 and not s.ai_a1_async_batch_size and not s.ai_a1_async_batch_transfer_approved)
@@ -24,12 +33,13 @@ def enabled(s):
 
 def registry_key(s,stage):
     from .ai_results import digest
-    return digest(["local-unpaid-reviewed-stored-content-v1",s.gemini_model,s.gemini_expected_model_version,stage])
+    contract = "local-unpaid-selected-text-v1" if text_only(s) else "local-unpaid-reviewed-stored-content-v1"
+    return digest([contract,s.gemini_model,s.gemini_expected_model_version,stage])
 
 def register_models(db,s):
     if not enabled(s):raise ValueError("Local free trial unavailable")
     models={}
-    for stage in ("text","image","gif","video"):
+    for stage in (("text",) if text_only(s) else ("text","image","gif","video")):
         p={"model":s.gemini_model,"revision":s.gemini_expected_model_version,"stage":stage,"key":registry_key(s,stage)}
         db.execute(text("""INSERT INTO model_registry(provider,model_id,revision,stage,capability_key,verification_source,verified_at,enabled)
             VALUES('gemini_free',:model,:revision,:stage,:key,'Operator-enabled local trial; not evaluated for production',now(),true)
@@ -45,7 +55,7 @@ def register_models(db,s):
     return models
 
 def model_config(db,s,stage,model):
-    if not enabled(s):return None
+    if not enabled(s) or (text_only(s) and stage != "text"):return None
     row=db.execute(text("""SELECT g.model_id,g.revision,p.id AS price_id,p.rates,p.markup_eligible
         FROM model_registry g JOIN ai_price_catalog p ON p.model_revision_id=g.id AND p.mode='online'
         WHERE g.id=:m AND g.provider='gemini_free' AND g.enabled AND g.stage=:stage
@@ -58,8 +68,36 @@ def model_config(db,s,stage,model):
     rates=quantities(row["rates"])
     return row if set(rates)=={"input_tokens","cached_input_tokens","output_tokens"} and all(v==0 for v in rates.values()) else None
 
-def snapshot(db,job,actor):
+def snapshot(db,job,actor,selection=None):
     db.execute(text("INSERT INTO gemini_free_run_consents(job_id,actor_user_id) VALUES(:j,:a)"),{"j":job.id,"a":actor})
+    if selection is not None:
+        # Pin the exact displayed rows, never all content fetched for this post.
+        # A stale, foreign or mixed selection rolls back the entire launch.
+        if not 1 <= len(selection) <= 20:
+            raise ValueError("Select 1–20 reviewed text comments")
+        for ident, version in selection:
+            row = db.execute(text("""SELECT v.snapshot, c.author_display_name, c.comment_text
+                FROM social_comments c JOIN comment_versions v ON v.comment_id=c.id
+                  AND v.workspace_id=c.workspace_id AND v.connection_id=c.connection_id
+                  AND v.post_id=c.post_id AND v.version=c.current_version
+                JOIN social_connections sc ON sc.id=c.connection_id AND sc.workspace_id=c.workspace_id
+                WHERE c.workspace_id=:w AND c.connection_id=:c AND c.post_id=:p
+                  AND c.id=:id AND c.current_version=:v AND c.content_type='text'
+                  AND c.source_status='available' AND NOT c.is_demo
+                  AND v.observed_at+make_interval(days=>sc.retention_days)>now()
+                FOR SHARE OF c"""), {"w":job.workspace_id,"c":job.connection_id,"p":job.post_id,
+                                      "id":ident,"v":version}).mappings().one_or_none()
+            if not row or row["snapshot"].get("attachment") is not None:
+                raise ValueError("Text selection changed or unavailable. Reload and review again.")
+            content = row["snapshot"].get("text") or ""
+            name = (row["author_display_name"] or "").strip().casefold()
+            if content != row["comment_text"] or not content.strip() or PII.search(content) or (len(name)>=3 and name in content.casefold()):
+                raise ValueError("Deselect empty comments or comments with possible identifiers.")
+            db.execute(text("""INSERT INTO gemini_free_run_inputs
+                (job_id,comment_id,content_version,workspace_id,connection_id,post_id)
+                VALUES(:j,:id,:v,:w,:c,:p)"""), {"j":job.id,"id":ident,"v":version,
+                    "w":job.workspace_id,"c":job.connection_id,"p":job.post_id})
+        return
     n=db.execute(text("""INSERT INTO gemini_free_run_inputs(job_id,comment_id,content_version,workspace_id,connection_id,post_id,media_sha256)
         SELECT :j,c.id,c.current_version,c.workspace_id,c.connection_id,c.post_id,
         (SELECT m.sha256_hex FROM comment_media m JOIN media_assets a ON a.id=m.asset_id AND a.workspace_id=m.workspace_id AND a.connection_id=m.connection_id
@@ -151,16 +189,80 @@ def project_content(body):
     b["input"][0]["content"]+=" Only the comment content is supplied; context outside it is withheld. If context is needed, use partial coverage and require human review."
     return b,restore
 
+class Rejected(ValueError):
+    """Only explicit, known rejections. Unknown responses retain the dispatch latch."""
+    def __init__(self, status, retry_after=None, invalid_key=False):
+        self.delay = 0
+        if status == 429:
+            self.reason = "Gemini quota reached"
+            self.delay = 60
+            if retry_after:
+                from email.utils import parsedate_to_datetime
+                try:
+                    seconds = (int(retry_after) if retry_after.isdigit() else
+                               int((parsedate_to_datetime(retry_after)-datetime.now(timezone.utc)).total_seconds())+1)
+                    self.delay = max(60, min(86400, seconds))
+                except (ValueError, TypeError, OverflowError):
+                    pass
+        elif status in (401,403) or invalid_key:
+            self.reason = "Gemini key or project access rejected"
+        elif status == 404:
+            self.reason = "Gemini model unavailable"
+        else:
+            self.reason = "Gemini request or schema rejected"
+        super().__init__(self.reason)
+
+
+def record_rejection(engine, task_id, owner, reservation, rejection):
+    from .processing_queue import settle_task
+
+    def release(db, task):
+        # Keep submitted_at for daily accounting. Never release paid or ambiguous work.
+        changed = db.execute(text("""UPDATE ai_cost_reservations r SET status='released',finished_at=now()
+            FROM ai_price_catalog p JOIN model_registry m ON m.id=p.model_revision_id
+            WHERE r.price_id=p.id AND m.provider='gemini_free' AND r.reserved_usd=0
+              AND r.status='submitted' AND r.id=:rid AND r.workspace_id=:workspace_id
+              AND r.task_id=:id AND r.lease_owner=:lease_owner AND r.task_attempt=:attempts"""),
+            {**task,"rid":reservation}).rowcount
+        if changed != 1:
+            raise ValueError("Rejection does not match dispatch")
+    settled = settle_task(engine, task_id, owner, success=False, retryable=bool(rejection.delay),
+                          failure_writer=release, retry_after=rejection.delay, reason=rejection.reason)
+    return "rejected" if settled else "ambiguous"
+
+
 def run(s,body,approval,*,client_factory=None):
     if not enabled(s) or approval.provider!=PROVIDER or body["model"]!=s.gemini_model or approval.revision!=s.gemini_expected_model_version:
         raise ValueError("Local free trial disabled")
+    if text_only(s) and not isinstance(body["input"][1]["content"], str):
+        raise ValueError("Media unavailable in text-only mode")
     projected,restore=project_content(body)
+    if text_only(s):
+        projected["input"][0]["content"] += (
+            " Return the exact comment_id and content_version. For each harmful label, include "
+            "verbatim evidence from text with zero-based Unicode code point offsets, end exclusive. "
+            "Include primary_label in labels. Safe requires only the safe label and severity none. "
+            "For high/critical severity, uncertainty high, uncertain or partial, set requires_review true."
+        )
     payload=g.request(projected)
     factory=client_factory or (lambda:httpx.Client(timeout=httpx.Timeout(120,connect=5),follow_redirects=False,trust_env=False))
-    # No quota hopping: a quota/rejection/ambiguous result stops this route.
+    # Never switch credentials, including after a quota rejection.
     with factory() as client:
         with client.stream("POST",g.ROOT+s.gemini_model+":generateContent",json=payload,
             headers={"x-goog-api-key":g.keys(s)[0]}) as response:
+            if text_only(s) and response.status_code in (400,401,403,404,429):
+                invalid = False
+                if response.status_code == 400:
+                    try:
+                        error = bytearray()
+                        for part in response.iter_bytes():
+                            if len(error)+len(part)>16384:
+                                break
+                            error.extend(part)
+                        invalid = g.explicitly_invalid_key(json.loads(error))
+                    except (ValueError, httpx.HTTPError):
+                        pass
+                raise Rejected(response.status_code, response.headers.get("Retry-After"), invalid)
             if response.status_code!=200:raise ValueError("Free provider rejected or quota reached")
             buf=bytearray()
             for chunk in response.iter_bytes():

@@ -31,6 +31,8 @@ def cloud_configured(settings):
 
 def storage_namespace(settings):
     if provider(settings)=="s3":return ""
+    if provider(settings)=="local_pdf" and report_storage_configured(settings):
+        return "local_pdf/"
     if provider(settings)=="cloudinary" and cloud_configured(settings):
         return "cloudinary/"+hashlib.sha256(settings.cloudinary_cloud_name.encode()).hexdigest()[:32]+"/"
     raise StorageError("Private media storage is not configured")
@@ -40,6 +42,8 @@ def storage_key(settings,key):
 
 def logical_key(key):
     if not isinstance(key,str):return None
+    if key.startswith("local_pdf/"):
+        return key[len("local_pdf/"):]
     match=CLOUD_PREFIX.match(key)
     return key[match.end():] if match else key
 
@@ -48,6 +52,13 @@ def key_matches_provider(settings,key):
         logical=logical_key(key)
         return logical is not None and key==storage_key(settings,logical)
     except StorageError:return False
+
+def report_storage_configured(settings):
+    if provider(settings) == "local_pdf":
+        from .local_pdf import configured
+        return configured(settings)
+    return storage_configured(settings)
+
 
 def storage_configured(settings):
     if provider(settings)=="cloudinary":return cloud_configured(settings)
@@ -87,6 +98,9 @@ def valid_object_key(key,workspace,connection,sha,asset_id):
 class PrivateStorage:
     # Compatibility factory: all existing callers retain the same contract.
     def __new__(cls,settings=None):
+        if cls is PrivateStorage and settings is not None and provider(settings)=="local_pdf":
+            from .local_pdf import LocalPDF
+            return LocalPDF(settings)
         if cls is PrivateStorage and settings is not None and provider(settings)=="cloudinary":
             from .cloudinary_storage import CloudinaryStorage
             return CloudinaryStorage(settings)
@@ -107,7 +121,7 @@ class PrivateStorage:
 
     @staticmethod
     def _s3_key(key):
-        if not isinstance(key,str) or key.startswith('cloudinary/'):
+        if not isinstance(key,str) or key.startswith(('cloudinary/', 'local_pdf/')):
             raise StorageError('Storage provider mismatch')
 
     def _head(self,key):

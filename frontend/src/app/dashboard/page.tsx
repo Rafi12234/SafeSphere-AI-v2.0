@@ -142,7 +142,7 @@ function DashboardContent() {
               </div>
               <CardTitle className="text-xl font-bold">Connect your Facebook Page</CardTitle>
               <CardDescription className="text-sm text-muted-foreground leading-relaxed max-w-2xl mt-1.5">
-                Connect a Facebook Page you manage to view real published posts and their live comments. The AI scan is still a clearly labeled fictional demonstration.
+                Connect a Facebook Page you manage to view real published posts and their live comments. Use Posts for saved comments and analysis when enabled.
               </CardDescription>
             </CardHeader>
             <CardContent className="p-6 pt-0">
@@ -271,6 +271,19 @@ function DashboardContent() {
               </CardContent>
             </Card>
 
+            {!selectedPage.isDemo ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Review Page comments</CardTitle>
+                  <CardDescription>Set retention in Settings, then fetch comments in Posts. Review flagged comments in Cases before sharing any report.</CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-wrap gap-4 text-sm underline">
+                  <Link href="/posts">Fetch comments</Link>
+                  <Link href="/cases">View incidents</Link>
+                  <Link href="/reports">Download reports</Link>
+                </CardContent>
+              </Card>
+            ) : <>
             <div className="rounded-md border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-xs text-foreground" role="note">
               <strong>Demo Data:</strong> Scans, classifications, repeat accounts and metrics below are fictional scripted examples. Live Facebook comments can be viewed separately on the Posts page, but they are not used in demo scans. No live AI runs.
             </div>
@@ -386,6 +399,7 @@ function DashboardContent() {
                 )}
               </CardContent>
             </Card>
+            </>}
           </>
         )}
       </div>

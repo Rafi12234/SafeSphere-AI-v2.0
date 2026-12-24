@@ -149,7 +149,7 @@ def renew_task(engine,task_id,owner,*,seconds=LEASE_SECONDS):
         return True
 
 
-def settle_task(engine,task_id,owner,*,success,writer=None,retryable=True):
+def settle_task(engine,task_id,owner,*,success,writer=None,retryable=True,failure_writer=None,retry_after=0,reason=None):
     """Internal fenced completion. Stage success requires a trusted result writer
     in the same transaction and a real terminal stage state. The G3 result
     schema and SS-050 aggregator will supply the writer, not HTTP callers.
@@ -189,6 +189,8 @@ def settle_task(engine,task_id,owner,*,success,writer=None,retryable=True):
             status="completed"
         else:
             status="retry" if retryable and row["attempts"]<MAX_ATTEMPTS else "dead"
+        if not success and failure_writer is not None:
+            failure_writer(db,row)
         if row["batch_id"] is not None and status in ("retry","dead","cancelled"):
             stage_status={"retry":"retry","dead":"failed","cancelled":"unavailable"}[status]
             db.execute(text("""UPDATE analysis_batch_stages SET status=:stage_status WHERE batch_id=:batch_id
@@ -197,7 +199,7 @@ def settle_task(engine,task_id,owner,*,success,writer=None,retryable=True):
         db.execute(text("""UPDATE processing_tasks SET status=:status,lease_owner=NULL,lease_until=NULL,
             available_at=now()+make_interval(secs=>:delay),finished_at=CASE WHEN :status='retry' THEN NULL ELSE now() END,
             last_error=:error WHERE id=:id"""),
-            {"id":task_id,"status":status,"delay":float(min(300,2**min(row["attempts"],8))),
-             "error":None if status=="completed" else "Source changed" if stale else "Processing attempt failed"})
+            {"id":task_id,"status":status,"delay":float(max(retry_after,min(300,2**min(row["attempts"],8)))),
+             "error":None if status=="completed" else "Source changed" if stale else reason or "Processing attempt failed"})
         db.commit()
         return True

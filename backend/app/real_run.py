@@ -23,10 +23,15 @@ from . import a1_provider,a2_provider,local_provider,gemini_free_provider
 STAGES=("text","image","gif","video")
 POOLS=("history","fresh",*STAGES,"fusion")
 
+def enabled_stages(settings):
+    return ("text",) if gemini_free_provider.text_only(settings) else STAGES
+
+
 def configured(settings):
     return bool(settings.ai_real_runs_enabled and settings.comment_ingestion_enabled
         and settings.meta_gateway_enabled and settings.outbox_dispatch_enabled
-        and a1_provider.configured(settings) and a2_provider.configured(settings))
+        and a1_provider.configured(settings)
+        and (gemini_free_provider.text_only(settings) or a2_provider.configured(settings)))
 
 def _owner(db,workspace,actor):
     return db.execute(text("""SELECT EXISTS(SELECT 1 FROM workspace_memberships
@@ -75,11 +80,16 @@ def _monitor_ready(db,settings,workspace,connection,post):
         SELECT 1 FROM post_webhook_subscriptions WHERE workspace_id=:w AND connection_id=:c
             AND post_id=:p AND enabled)"""),{"w":workspace,"c":connection,"p":post}).scalar_one()
 
-def start_run(engine,settings,workspace,post,actor,*,models,cap_usd,monitor=False,free_content_confirmed=False):
+def start_run(engine,settings,workspace,post,actor,*,models,cap_usd,monitor=False,free_content_confirmed=False,selection=None):
     """Create one durable run; no Meta/model call and no implicit approval."""
     if not configured(settings):
         raise ValueError("Real run execution is disabled or unconfigured")
     free=local_provider.selected(settings)==gemini_free_provider.PROVIDER
+    text_only = gemini_free_provider.text_only(settings)
+    if text_only != (selection is not None):
+        raise ValueError("Reviewed text selection does not match server mode. Refresh the page.")
+    if text_only and (not selection or len(selection)>20 or len({i for i,_ in selection})!=len(selection)):
+        raise ValueError("Select 1–20 distinct reviewed comments")
     if free and (not free_content_confirmed or monitor):raise ValueError("Confirm reviewed stored non-personal content; no monitoring in free trial")
     if not free and (not models or set(models)!=set(STAGES) or not all(isinstance(v,UUID) for v in models.values())):
         raise ValueError("Explicit approved text/image/GIF/video model revisions required")
@@ -112,7 +122,7 @@ def start_run(engine,settings,workspace,post,actor,*,models,cap_usd,monitor=Fals
         if free:
             models=gemini_free_provider.register_models(db,settings)
             db.execute(text("INSERT INTO ai_workspace_budgets(workspace_id,cap_usd,approved_at) VALUES(:w,0,now()) ON CONFLICT(workspace_id) DO NOTHING"),{"w":workspace})
-        configs=[_model_config(db,workspace,conn.id,stage,models[stage],settings) for stage in STAGES]
+        configs=[_model_config(db,workspace,conn.id,stage,models[stage],settings) for stage in enabled_stages(settings)]
         escalation=None
         if settings.ai_a1_escalation_enabled:
             from .a1_escalation import route_for_start
@@ -122,6 +132,11 @@ def start_run(engine,settings,workspace,post,actor,*,models,cap_usd,monitor=Fals
         base_config=[[x["stage"],str(x["model"]),x["prompt"],x["policy"],x["extractor"]] for x in configs]
         key=digest([base_config,str(escalation)] if escalation else base_config)
         if existing:
+            if text_only:
+                prior = db.execute(text("""SELECT comment_id,content_version FROM gemini_free_run_inputs
+                    WHERE job_id=:job"""), {"job":existing["job_id"]}).all()
+                if set(prior) != set(selection):
+                    raise ValueError("A different selection is already running")
             budget=db.execute(text("SELECT cap_usd FROM ai_run_budgets WHERE job_id=:j"),
                 {"j":existing["job_id"]}).scalar_one_or_none()
             if existing["profile"]=="real" and existing["configuration_key"]==key and existing["monitor_enabled"]==monitor and budget==cap:
@@ -145,8 +160,9 @@ def start_run(engine,settings,workspace,post,actor,*,models,cap_usd,monitor=Fals
                 VALUES(:j,:stage,:model,:prompt,:policy,:extractor)"""),{**params,**cfg})
         if escalation is not None:
             db.execute(text("INSERT INTO analysis_run_text_escalation(job_id,approval_id) VALUES(:j,:a)"),{"j":job.id,"a":escalation})
-        register_fusion_config(db,job.id)
-        if free:gemini_free_provider.snapshot(db,job,actor)
+        if not text_only:
+            register_fusion_config(db,job.id)
+        if free:gemini_free_provider.snapshot(db,job,actor,selection)
         db.add(AuditLog(workspace_id=workspace,actor_user_id=actor,event_type="analysis.run_created",
             object_type="social_post",object_id=post,metadata_json={"job_id":str(job.id),"cap_usd":str(cap),"monitor":monitor,
                 "hackathon_auto_report":getattr(settings,"safesphere_profile","advanced")=="hackathon" and local_provider.selected(settings) in ("gemini_paid","gemini_free") and not monitor}))
@@ -213,7 +229,7 @@ def _run_ready(db,settings,workspace,job_id):
     rows=db.execute(text("""SELECT stage,model_revision_id FROM analysis_run_models
         WHERE job_id=:j AND stage IN ('text','image','gif','video')"""),{"j":job_id}).all()
     models=dict(rows)
-    if set(models)!=set(STAGES):
+    if set(models)!=set(enabled_stages(settings)):
         return False
     try:
         for stage,model in models.items():
@@ -228,6 +244,8 @@ def _run_ready(db,settings,workspace,job_id):
 
 def process_one(engine,settings,workspace,job_id,pool,*,client_factory=None):
     """One scoped unit in one independent pool; never claims synthetic work."""
+    if gemini_free_provider.text_only(settings) and pool not in ("text","history"):
+        return "disabled"
     if pool not in POOLS:
         raise ValueError("Unknown pool")
     if not configured(settings):

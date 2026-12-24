@@ -139,7 +139,7 @@ export function EvidenceCasesPanel({pageId,role,selected,onSelect}:{pageId:strin
  return <section className="space-y-3 border-t pt-4">
    <h2 className="text-lg font-semibold">Evidence cases and reports</h2>
    {q.isLoading&&<p>Loading cases…</p>}{q.error&&<p role="alert" className="text-sm text-muted-foreground">{q.error.message}</p>}
-   {q.data&&!q.data.cases.length&&<p className="text-sm">No evidence cases yet. Select evidence from a reviewed incident above.</p>}
+   {q.data&&!q.data.cases.length&&<p className="text-sm">No evidence cases yet. Check Cases for incidents or wait for a draft to finish.</p>}
    {q.data?.cases.map(c=><div key={c.id} className="flex justify-between items-center gap-2 border rounded p-2"><p className="text-sm">{c.title}</p><Button size="sm" variant="outline" onClick={()=>onSelect(selected===c.id?null:c.id)}>{selected===c.id?"Close":"Open case"}</Button></div>)}
    <div className="flex gap-2"><Button size="sm" variant="outline" disabled={!history.length} onClick={()=>{setAfter(history.at(-1)??null);setHistory(h=>h.slice(0,-1));}}>Previous</Button><Button size="sm" variant="outline" disabled={!q.data?.next_after} onClick={()=>{setHistory(h=>[...h,after]);setAfter(q.data?.next_after??null);}}>Next</Button></div>
    {selected&&<CaseDetail key={selected} id={selected} manage={role==="owner"||role==="admin"}/>}

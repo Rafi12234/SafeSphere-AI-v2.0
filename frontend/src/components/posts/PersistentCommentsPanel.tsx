@@ -184,13 +184,13 @@ export function PersistentCommentsPanel({ posts }: { posts: PostViewModel[] }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-2xl">
           <h3 className="text-base font-semibold flex items-center gap-2"><Database className="size-4" /> Selected posts</h3>
-          <p className="text-xs text-muted-foreground mt-1">Start approved analysis or view saved comments. Preparation-only retrieval remains available in advanced options.</p>
+          <p className="text-xs text-muted-foreground mt-1">Fetch comments, review the saved text, then start analysis. You can return to this page to check progress.</p>
           {busyCount > 0 && <p role="status" className="text-xs text-muted-foreground mt-1">{busyCount} post(s) retrieving comments in the background. You can leave this page.</p>}
         </div>
-        {advanced && action && <Button size="sm" disabled={isLoading || !data?.enabled || enqueue.isPending}
+        {action && <Button size="sm" disabled={isLoading || !data?.enabled || enqueue.isPending}
           onClick={() => enqueue.mutate({postIds:action.postIds,mode:action.mode})}>
           {enqueue.isPending ? <Loader2 className="size-4 animate-spin mr-2" /> : <Database className="size-4 mr-2" />}
-          {action.label}{action.postIds.length > 1 ? " (" + action.postIds.length + ")" : ""}
+          {action.mode === "history" ? "Fetch comments" : "Check for updates"}{action.postIds.length > 1 ? " (" + action.postIds.length + ")" : ""}
         </Button>}
       </div>
       {!isLoading && data && !data.enabled && <p role="note" className="text-xs text-amber-700 dark:text-amber-300">Comment retrieval is unavailable. Contact your workspace operator.</p>}

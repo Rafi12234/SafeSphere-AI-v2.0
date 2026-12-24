@@ -5,7 +5,7 @@ from .config import get_settings
 from .db import get_engine
 from .database_preflight import inspect
 from .facebook_service import require_facebook_setup
-from .media_storage import storage_configured
+from .media_storage import report_storage_configured
 from .ingestion_worker import check_worker_ready
 
 def check():
@@ -16,8 +16,21 @@ def check():
         from .gemini_demo_transport import keys
         from .gemini_paid_provider import enabled as paid_enabled
         from .gemini_free_provider import enabled as free_enabled
-        if not storage_configured(s) or not (paid_enabled(s) if s.ai_real_provider=="gemini_paid" else free_enabled(s) if s.ai_real_provider=="gemini_free" else keys(s)):
+        if not report_storage_configured(s) or not (paid_enabled(s) if s.ai_real_provider=="gemini_paid" else free_enabled(s) if s.ai_real_provider=="gemini_free" else keys(s)):
             raise ValueError("Credentials missing")
+        if s.gemini_free_text_only:
+            from .local_pdf import LocalPDF
+            from .report_pdf import check_font
+            from .media_storage import StorageError
+            try:
+                LocalPDF(s)
+            except StorageError:
+                raise SystemExit("Check Linux/WSL home directory permissions for ~/.safesphere-reports (0700)") from None
+            try:
+                check_font()
+                from weasyprint import HTML
+            except (ValueError, OSError, ImportError, subprocess.SubprocessError):
+                raise SystemExit("Install WeasyPrint, Pango, fontconfig and Noto Sans Bengali for PDF rendering") from None
         engine=get_engine()
         with engine.connect() as db:report=inspect(db)
         if not report["schema_and_checked_links_ready"]:
@@ -33,8 +46,10 @@ def main():
     if args.check:return
     root=Path(__file__).resolve().parents[1];children=[]
     commands=[["uvicorn","app.main:app","--host","127.0.0.1","--port","8000","--no-access-log"],
-        ["app.ingestion_worker"],["app.media_worker"],["app.outbox_dispatcher"]]
+        ["app.ingestion_worker"],["app.outbox_dispatcher"]]
     s=get_settings()
+    if not s.gemini_free_text_only:
+        commands.append(["app.media_worker"])
     if s.ai_real_scheduler_enabled:
         from .real_run import configured
         if not configured(s):raise SystemExit("Gemini real-content configuration incomplete: verify transfer and decoder approvals")

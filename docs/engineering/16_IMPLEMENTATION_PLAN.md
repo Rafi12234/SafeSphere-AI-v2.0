@@ -2,7 +2,11 @@
 
 **Current gate:** G1–G6 core code implemented within tracked scope; activation and release acceptance remain open. See the latest verification summary below. Preserve individual task IDs, status distinctions and exit criteria.
 
-## Latest implementation and verification — 2026-12-15
+## Local text trial — 2026-12-24
+
+SS-016/017/018/020/026/027 on `feature/facebook-integration` against `37eac5d`. Implemented for local review with exact-version text selection, paced Gemini free dispatch, scoped incidents and private PDF downloads. No schema change beyond existing 0039. See [activation and rollback](HACKATHON_QUICKSTART.md). Disposable PostgreSQL tests cover simulated external responses, real rendering, access checks and safe selections. Live Meta permissions, project quota/model receipt and owner-authorized live acceptance remain open. No production gate changes.
+
+## Implementation and verification — 2026-12-15
 
 Application baseline [`cb65f03`](https://github.com/Rafi12234/SafeSphere-AI/commit/cb65f035c0e2b4a87f52193b4b5cbead51a5ac30), merged PR #88. Main [CI 49606472655](https://github.com/Rafi12234/SafeSphere-AI/actions/runs/49606472655) passed backend/disposable PostgreSQL integration, restore drill, frontend tests/build. Final PR head `b110e7c` [private storage integration](https://github.com/Rafi12234/SafeSphere-AI/actions/runs/49604101617) passed; [scale retry](https://github.com/Rafi12234/SafeSphere-AI/actions/runs/49604101564) missed 500K enqueue p95 (639.146 ms / 500 ms). Owner waived scale acceptance for hackathon merge only; all tests and thresholds retained. No full scale signoff.
 

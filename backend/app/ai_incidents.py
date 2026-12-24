@@ -36,6 +36,9 @@ def latest_candidate(db,scope):
     run=db.execute(text("""SELECT r.job_id FROM analysis_runs r
         WHERE r.workspace_id=:workspace_id AND r.connection_id=:connection_id AND r.post_id=:post_id
           AND r.profile='real'
+          -- Selective trials must not retire a different comment's incident.
+          AND (NOT EXISTS(SELECT 1 FROM gemini_free_run_consents f WHERE f.job_id=r.job_id)
+               OR EXISTS(SELECT 1 FROM gemini_free_run_inputs i WHERE i.job_id=r.job_id AND i.comment_id=:comment_id))
         ORDER BY (r.status IN ('active','paused')) DESC,r.created_at DESC,r.job_id DESC LIMIT 1"""),scope).scalar_one_or_none()
     if run is None:
         return None

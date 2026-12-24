@@ -55,6 +55,8 @@ ID, owner, dependency/status, problem and non-goals, inspected source/commit, AP
 
 ## Change log
 
+2026-12-24 · SS-016/017/018/020/026/027 · `feature/facebook-integration` from `37eac5d`. Optional reviewed text-only path through A1, A3 and local A4 draft download. Distinct model contract, explicit opt-ins, single key, bounded 429 retry and holds on uncertain receipts. Owner-only Linux filesystem replaces external report storage in this mode. Manual local retention cleanup required. Verified PostgreSQL workflow with mocked Meta/Gemini, PDF hash and cross-workspace denial, frontend tests and production build. No live credentials, transfers, delivery, migrations on external databases or deployment. See [quickstart](HACKATHON_QUICKSTART.md) for rollback and remaining live checks.
+
 - 2026-11-28: original Phase 1–4 baseline auth/Meta/post/live comments and fictional scans, durable ingestion code.
 - 2026-12-07: PR #8 documentation, #9 multimodal attachments and 0003, #10 video controls and refresh, #11 authorized streaming merged. Neon production updated via reviewed direct SQL with backup and verified counts. User confirmed local multimodal including video. Persistent real ingestion not live verified.
 - 2026-12-07: architecture rebaseline at inspected commit `64338e179262e084ed57488dfeea9027a48dc3ba`: database-first, incremental sync, object storage, asynchronous AI model routing, costs and scale gates. Replaced obsolete engineering docs; public legal pages preserved. No application/schema implementation in documentation change.
