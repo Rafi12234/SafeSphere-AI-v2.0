@@ -197,7 +197,7 @@ class Rejected(ValueError):
 
         error = error_body.get("error", {}) if isinstance(error_body, dict) else {}
         details = error.get("details", []) if isinstance(error, dict) else []
-        reasons = {item.get("reason") for item in details if isinstance(item, dict)}
+        reasons = {item.get("reason") for item in details if isinstance(item, dict) and isinstance(item.get("reason"), str)}
         quota = (status == 429 or (isinstance(error, dict) and error.get("status") == "RESOURCE_EXHAUSTED")
                  or bool(reasons & {"RATE_LIMIT_EXCEEDED", "QUOTA_EXCEEDED", "RESOURCE_EXHAUSTED"}))
         self.delay = 0
@@ -208,6 +208,8 @@ class Rejected(ValueError):
             if retry_after:
                 try:
                     seconds = float(retry_after)
+                    if not math.isfinite(seconds):
+                        seconds = None
                 except (TypeError, ValueError):
                     try:
                         seconds = (parsedate_to_datetime(retry_after)-datetime.now(timezone.utc)).total_seconds()
