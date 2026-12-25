@@ -196,6 +196,8 @@ export function RealAnalysisPanel({
             ? "Worker not detected"
             : info.data?.worker_status === "error"
               ? "Worker needs attention"
+              : info.data?.free_hold?.includes("unconfirmed")
+              ? "Action needed"
               : info.data?.free_hold
                 ? "Waiting for Gemini"
                 : "Analysis in progress";
