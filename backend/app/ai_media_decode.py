@@ -125,9 +125,9 @@ def decode(source,stream):
                 stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=flags)
             try:
                 job=_windows_decoder_job(proc)
-            except Exception:
+            except Exception as exc:
                 proc.kill();proc.wait()
-                raise StorageError("Windows decoder resource isolation unavailable") from None
+                raise StorageError(f"Windows decoder resource isolation unavailable: {type(exc).__name__}: {exc}") from exc
         else:
             env={"PATH":"/usr/bin:/bin","HOME":str(root),"LANG":"C.UTF-8"}
             proc=subprocess.Popen([sys.executable,"-I",str(child),source.kind,source.mime],cwd=root,env=env,
