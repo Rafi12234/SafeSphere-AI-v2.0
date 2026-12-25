@@ -263,54 +263,13 @@ SafeSphere-AI/
 
 Choose the local hackathon or advanced profile. Do not copy a local-only configuration to production.
 
-### Local hackathon with reviewed text
+### Local multimodal hackathon demo
 
-For a real Facebook Page comment, Gemini free-tier classification, incident review and a private downloadable PDF, follow the [text-only quickstart](docs/engineering/HACKATHON_QUICKSTART.md#text-only-facebook-trial-with-unpaid-gemini). This opt-in Linux/WSL profile uses only owner-selected text versions. It requires permission for unpaid processing and needs no Cloudinary, S3, SMTP or media decoder. A safe comment produces no complaint.
+For the complete real-Page demonstration—Facebook posts, paginated comment retrieval, Neon records, private Cloudinary media, Gemini text/image/GIF/video analysis, incident PDF drafts, human review and personal Gmail trial delivery—follow the single [multimodal hackathon quickstart](docs/engineering/HACKATHON_QUICKSTART.md). It contains the exact environment switches, WSL2/Linux dependencies, database preparation, startup commands and UI sequence.
 
-### Local hackathon with media
+This is a controlled, owner-reviewed unpaid Gemini trial, not a production launch. Use one small post with nonpersonal, nonconfidential and nonsensitive content; actual project quotas may be lower than the local cap. Video coverage is sampled/partial. Corrected PDFs are regenerated from human-edited review notes rather than Gemini rewriting factual findings. The trial email attaches the approved PDF only; original media remains private in Cloudinary. The personal Gmail message is not an official cybercrime submission.
 
-Use a supported Linux environment with Python 3.12, Node.js 22, PostgreSQL/Neon connectivity, FFmpeg and the PDF/font dependencies documented in the [quick start](docs/engineering/HACKATHON_QUICKSTART.md). Review decoder isolation before enabling media analysis.
-
-Copy `backend/.env.example` to `backend/.env`. Preserve existing database URL, JWT secret, Facebook application credentials and token encryption key. Fill the Cloudinary keys and Gemini credential locally. Example **placeholders only**:
-
-```dotenv
-SAFESPHERE_PROFILE=hackathon
-DATABASE_URL=
-JWT_SECRET=
-FACEBOOK_APP_ID=
-FACEBOOK_APP_SECRET=
-FACEBOOK_CONFIG_ID=
-FACEBOOK_TOKEN_ENCRYPTION_KEY=
-CLOUDINARY_CLOUD_NAME=
-CLOUDINARY_API_KEY=
-CLOUDINARY_API_SECRET=
-AI_REAL_PROVIDER=gemini_free
-GEMINI_FREE_REAL_CONTENT_ENABLED=true
-GEMINI_API_KEY=
-AI_A2_DECODER_ISOLATION_APPROVED=false
-SMTP_EMAIL=
-SMTP_APP_PASSWORD=
-CYBERCRIME_EMAIL=
-```
-
-The decoder flag must only be set true after verifying the required isolation. Free Gemini real-run mode is restricted to controlled, authorized, owner-reviewed, nonpersonal, nonconfidential, nonsensitive stored content; stripping author metadata is not anonymization. It snapshots exact stored versions and retained media, uses one key and one sequential request at a time with conservative application caps, and stops on ambiguous submissions or quota rejection. No cross-project quota hopping. Verify the available model and its exact returned revision; review the [provider terms](https://ai.google.dev/gemini-api/terms). The separate fixed synthetic sample mode is not a real finding. Paid real-content inference has its own reviewed approvals and billed credential.
-
-```bash
-cd backend
-python -m pip install -r requirements.txt
-python -m app.hackathon --check
-python -m app.hackathon
-```
-
-In a separate terminal:
-
-```bash
-cd frontend
-npm ci
-npm run dev -- --hostname 127.0.0.1
-```
-
-Open http://localhost:3000. Connect/select an authorized Page, approve retention, prepare and retain comments/media, review the permitted input set and start analysis. Review incident drafts in Cases/Reports. If Gmail is configured, send only after confirming the exact approved package and personal test recipient. Never commit secrets or real evidence.
+The text-only trial is a separate mode and is not the workflow described in the quickstart. A billing-enabled Gemini route still requires approved model registry entries, prices, scoped transfer approvals and workspace budgets; a paid API key alone does not enable it.
 
 ### Advanced profile
 
