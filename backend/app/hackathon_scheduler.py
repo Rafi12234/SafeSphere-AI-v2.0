@@ -285,7 +285,7 @@ def _embedded_loop(settings, stop_event):
                     next_ops_sample = now + 60
                 stop_event.wait(0.1 if _did_work(counts) else 1.0)
             except Exception:
-                LOG.error("SafeSphere background scheduler iteration failed; it will retry")
+                LOG.exception("SafeSphere background scheduler iteration failed; it will retry")
                 try:
                     from .ops import heartbeat
                     heartbeat(engine, settings, "hackathon_scheduler", error=True)
