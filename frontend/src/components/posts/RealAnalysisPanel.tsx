@@ -176,9 +176,11 @@ export function RealAnalysisPanel({
             ? "AI tasks are queued. The sequential worker will process them one at a time."
             : run?.history_status === "pending" || run?.history_status === "running"
               ? "The scheduler is preparing the first saved-comment batch."
-              : stages.length === 0
-                ? "No AI stage tasks have been created yet."
-                : "Waiting for the next processing task.";
+              : stages.length === 0 && info.data?.worker_status === "healthy"
+                ? "The local scheduler is online; waiting for the first AI stage tasks."
+                : stages.length === 0
+                  ? "No AI stage tasks have been created yet."
+                  : "Waiting for the next processing task.";
   const statusLabel = run?.status === "paused"
     ? "Analysis paused"
     : run?.status === "completed"
@@ -267,14 +269,14 @@ export function RealAnalysisPanel({
             )}
           </div>
 
-          {active && info.data?.worker_status === "offline" && (
+          {run?.status === "active" && info.data?.worker_status === "offline" && (
             <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">
               The analysis run is saved, but no local scheduler heartbeat was received. Start the backend with
               <code className="mx-1 rounded bg-muted px-1 py-0.5">python -m app.hackathon</code>
               from the backend folder. Starting Uvicorn alone does not execute queued AI tasks.
             </p>
           )}
-          {active && info.data?.worker_status === "error" && (
+          {run?.status === "active" && info.data?.worker_status === "error" && (
             <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">
               The local scheduler is alive but reported a worker error. Check the redacted backend terminal output.
             </p>
@@ -288,7 +290,7 @@ export function RealAnalysisPanel({
           {stages.length > 0 && (
             <div className="space-y-2 border-t pt-3">
               <div className="flex items-center justify-between gap-2">
-                <h5 className="text-sm font-semibold">Processing by stage</h5>
+                <h5 className="text-sm font-semibold">Current batch by stage</h5>
                 <span className="text-xs text-muted-foreground">Live task counts</span>
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
