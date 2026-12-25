@@ -13,7 +13,7 @@ from .ai_media_input import prepare_media_source,current_source,valid_source
 from .media_storage import StorageError
 from .ai_results import digest
 
-DECODER_VERSION="ss019-pillow13-ffmpeg-v1"
+DECODER_VERSION="ss019-pillow13-pyav-v2"
 MAX_FRAMES=16
 MAX_FRAME_BYTES=512_000
 MAX_AUDIO_BYTES=1_000_000
@@ -41,8 +41,63 @@ def _read(path,limit):
         raise StorageError("Invalid decoder output")
     return path.read_bytes()
 
+def _windows_decoder_job(proc,*,memory_limit=768*1024*1024,cpu_seconds=40):
+    """Place the suspended decoder in a bounded Windows Job Object before it runs."""
+    import ctypes
+    from ctypes import wintypes
+
+    class BasicLimit(ctypes.Structure):
+        _fields_=[("PerProcessUserTimeLimit",ctypes.c_longlong),
+            ("PerJobUserTimeLimit",ctypes.c_longlong),("LimitFlags",wintypes.DWORD),
+            ("MinimumWorkingSetSize",ctypes.c_size_t),("MaximumWorkingSetSize",ctypes.c_size_t),
+            ("ActiveProcessLimit",wintypes.DWORD),("Affinity",ctypes.c_size_t),
+            ("PriorityClass",wintypes.DWORD),("SchedulingClass",wintypes.DWORD)]
+    class IoCounters(ctypes.Structure):
+        _fields_=[("ReadOperationCount",ctypes.c_ulonglong),("WriteOperationCount",ctypes.c_ulonglong),
+            ("OtherOperationCount",ctypes.c_ulonglong),("ReadTransferCount",ctypes.c_ulonglong),
+            ("WriteTransferCount",ctypes.c_ulonglong),("OtherTransferCount",ctypes.c_ulonglong)]
+    class ExtendedLimit(ctypes.Structure):
+        _fields_=[("BasicLimitInformation",BasicLimit),("IoInfo",IoCounters),
+            ("ProcessMemoryLimit",ctypes.c_size_t),("JobMemoryLimit",ctypes.c_size_t),
+            ("PeakProcessMemoryUsed",ctypes.c_size_t),("PeakJobMemoryUsed",ctypes.c_size_t)]
+
+    kernel32=ctypes.WinDLL("kernel32",use_last_error=True)
+    kernel32.CreateJobObjectW.argtypes=[ctypes.c_void_p,wintypes.LPCWSTR]
+    kernel32.CreateJobObjectW.restype=wintypes.HANDLE
+    kernel32.SetInformationJobObject.argtypes=[wintypes.HANDLE,ctypes.c_int,ctypes.c_void_p,wintypes.DWORD]
+    kernel32.SetInformationJobObject.restype=wintypes.BOOL
+    kernel32.AssignProcessToJobObject.argtypes=[wintypes.HANDLE,wintypes.HANDLE]
+    kernel32.AssignProcessToJobObject.restype=wintypes.BOOL
+    kernel32.CloseHandle.argtypes=[wintypes.HANDLE]
+    kernel32.CloseHandle.restype=wintypes.BOOL
+
+    handle=kernel32.CreateJobObjectW(None,None)
+    if not handle:
+        raise OSError(ctypes.get_last_error(),"CreateJobObjectW failed")
+    info=ExtendedLimit()
+    info.BasicLimitInformation.LimitFlags=0x00000002|0x00000008|0x00000100|0x00000200|0x00002000
+    info.BasicLimitInformation.PerProcessUserTimeLimit=cpu_seconds*10_000_000
+    info.BasicLimitInformation.ActiveProcessLimit=1
+    info.ProcessMemoryLimit=memory_limit
+    info.JobMemoryLimit=memory_limit
+    try:
+        if not kernel32.SetInformationJobObject(handle,9,ctypes.byref(info),ctypes.sizeof(info)):
+            raise OSError(ctypes.get_last_error(),"SetInformationJobObject failed")
+        if not kernel32.AssignProcessToJobObject(handle,wintypes.HANDLE(int(proc._handle))):
+            raise OSError(ctypes.get_last_error(),"AssignProcessToJobObject failed")
+        return kernel32,handle
+    except Exception:
+        kernel32.CloseHandle(handle)
+        raise
+
+
+def _close_windows_job(job):
+    if job:
+        job[0].CloseHandle(job[1])
+
+
 def decode(source,stream):
-    if sys.platform!="linux" or not valid_source(source):
+    if sys.platform not in ("linux","win32") or not valid_source(source):
         raise StorageError("Unsupported decoder environment or source")
     with tempfile.TemporaryDirectory(prefix="safesphere-a2-") as name:
         root=Path(name)
@@ -56,15 +111,56 @@ def decode(source,stream):
                 dst.write(chunk);hasher.update(chunk);remaining-=len(chunk)
         if stream.read(1) or hasher.hexdigest()!=source.sha:
             raise StorageError("Decoder input integrity mismatch")
-        proc=subprocess.Popen([sys.executable,"-I",str(Path(__file__).with_name("media_decoder_child.py")),
-            source.kind,source.mime],cwd=root,env={"PATH":"/usr/bin:/bin","HOME":str(root),"LANG":"C.UTF-8"},
-            stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+        child=Path(__file__).with_name("media_decoder_child.py")
+        if os.name=="nt":
+            system_root=os.environ.get("SystemRoot",r"C:/Windows")
+            env={"PATH":os.pathsep.join((str(Path(sys.executable).parent),str(Path(system_root)/"System32"))),
+                 "SystemRoot":system_root,"WINDIR":system_root,"TEMP":str(root),"TMP":str(root),"HOME":str(root)}
+            flags=0x08000000|0x00000200  # no window, new process group
+            proc=subprocess.Popen([sys.executable,"-I",str(child),source.kind,source.mime],cwd=root,env=env,
+                stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=flags)
+            try:
+                job=_windows_decoder_job(proc)
+            except Exception as exc:
+                proc.kill();proc.wait()
+                raise StorageError(f"Windows decoder resource isolation unavailable: {type(exc).__name__}: {exc}") from exc
+        else:
+            env={"PATH":"/usr/bin:/bin","HOME":str(root),"LANG":"C.UTF-8"}
+            proc=subprocess.Popen([sys.executable,"-I",str(child),source.kind,source.mime],cwd=root,env=env,
+                stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+            job=None
         try:
             if proc.wait(timeout=65)!=0:
-                raise StorageError("Media decoder rejected input")
+                failure=root/"failure.json"
+                error_type="unknown"
+                if failure.is_file() and not failure.is_symlink() and failure.stat().st_size<=256:
+                    try:
+                        value=json.loads(failure.read_text(encoding="utf-8"))
+                        candidate=value.get("error_type")
+                        location=value.get("function")
+                        module=value.get("module")
+                        filename=value.get("file")
+                        line=value.get("line")
+                        if isinstance(candidate,str) and candidate.isidentifier():
+                            error_type=candidate
+                        if (isinstance(location,str) and location.isidentifier()
+                                and isinstance(module,str) and len(module)<128
+                                and isinstance(filename,str) and len(filename)<128
+                                and type(line) is int and 0<line<1000):
+                            error_type=f"{error_type} at {module}.{location}:{line} ({filename})"
+                    except (OSError,ValueError,TypeError):
+                        pass
+                raise StorageError(f"Media decoder rejected input ({error_type})")
         except subprocess.TimeoutExpired:
-            os.killpg(proc.pid,signal.SIGKILL);proc.wait()
+            if os.name=="nt":
+                _close_windows_job(job)
+                job=None
+                proc.wait(timeout=5)
+            else:
+                os.killpg(proc.pid,signal.SIGKILL);proc.wait()
             raise StorageError("Media decoder deadline exceeded") from None
+        finally:
+            _close_windows_job(job)
         try:
             manifest=json.loads(_read(root/"manifest.json",16384))
             items=manifest["frames"]

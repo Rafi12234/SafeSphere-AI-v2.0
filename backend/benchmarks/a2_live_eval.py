@@ -3,7 +3,10 @@
 A diagnostic, not visual accuracy certification. All frames are locally generated
 and decoded using the same A2 adapter as production. Plan is offline by default.
 """
-import argparse,json,math,subprocess,tempfile,time
+import argparse,json,math,tempfile,time
+from fractions import Fraction
+import av
+import numpy as np
 from dataclasses import replace
 from decimal import Decimal
 from hashlib import sha256
@@ -40,11 +43,24 @@ def generated(kind,message):
         image.save(buf,format="GIF",save_all=True,append_images=[next_frame],duration=[500,500],loop=0)
         return buf.getvalue(),"image/gif"
     with tempfile.TemporaryDirectory() as directory:
-        root=Path(directory);image.save(root/"frame.png")
-        subprocess.run(["ffmpeg","-nostdin","-v","error","-loop","1","-i",str(root/"frame.png"),
-            "-t","2","-r","4","-pix_fmt","yuv420p","-c:v","libx264","-threads","1",str(root/"clip.mp4")],
-            check=True,timeout=20,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        return (root/"clip.mp4").read_bytes(),"video/mp4"
+        path=Path(directory)/"clip.mp4"
+        output=av.open(str(path),mode="w",format="mp4")
+        stream=output.add_stream("mpeg4",rate=4)
+        stream.width=image.width
+        stream.height=image.height
+        stream.pix_fmt="yuv420p"
+        pixels=np.asarray(image.convert("RGB"))
+        for index in range(8):
+            frame=av.VideoFrame.from_ndarray(pixels,format="rgb24").reformat(
+                width=image.width,height=image.height,format="yuv420p")
+            frame.pts=index
+            frame.time_base=Fraction(1,4)
+            for packet in stream.encode(frame):
+                output.mux(packet)
+        for packet in stream.encode():
+            output.mux(packet)
+        output.close()
+        return path.read_bytes(),"video/mp4"
 
 def prepare(settings=None):
     w,c=uuid4(),uuid4()

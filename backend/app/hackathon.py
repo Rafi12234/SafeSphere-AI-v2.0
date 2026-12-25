@@ -13,13 +13,12 @@ def _check_pdf_runtime(settings):
     if not settings.ai_reports_enabled:
         return
     try:
+        # ReportLab plus HarfBuzz is pure Python/native-wheel based and works
+        # on Windows and Linux; only a local Bengali font is required.
         from .report_pdf import check_font
         check_font()
-        # Import now so a missing WeasyPrint/Pango dependency is caught before
-        # the report worker is started, not after the first report is queued.
-        from weasyprint import HTML  # noqa: F401
-    except (ValueError,OSError,ImportError,subprocess.SubprocessError):
-        raise SystemExit("Install WeasyPrint, Pango, fontconfig and Noto Sans Bengali for PDF rendering") from None
+    except Exception:
+        raise SystemExit("Install reportlab[shaping] and ensure a Bengali font is available (Nirmala UI on Windows; Noto Sans Bengali on Linux)") from None
 
 
 def _check_real_workflow(settings):

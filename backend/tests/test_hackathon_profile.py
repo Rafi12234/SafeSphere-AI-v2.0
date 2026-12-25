@@ -53,7 +53,7 @@ def test_hackathon_preflight_checks_pdf_renderer_for_multimodal(monkeypatch):
     def missing_font():
         raise ValueError("font missing")
     monkeypatch.setattr(report_pdf,"check_font",missing_font)
-    with pytest.raises(SystemExit,match="Install WeasyPrint, Pango"):
+    with pytest.raises(SystemExit,match="Install reportlab\\[shaping\\]"):
         hackathon.check()
 
 
