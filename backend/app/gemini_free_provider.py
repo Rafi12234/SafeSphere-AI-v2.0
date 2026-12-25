@@ -16,6 +16,11 @@ PROVIDER="gemini_free"
 PII=re.compile(r"https?://|www\.|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|(?<!\d)(?:\+?\d[\d .()-]{7,}\d)(?!\d)",re.I)
 
 
+def project_keyring(s):
+    """Expose the validated key-to-project mapping for diagnostics and tests."""
+    return g.project_keyring(s)
+
+
 def text_only(s):
     return (getattr(s, "safesphere_profile", None) == "hackathon"
             and getattr(s, "ai_real_provider", None) == PROVIDER
