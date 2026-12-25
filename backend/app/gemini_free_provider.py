@@ -219,7 +219,7 @@ class Rejected(ValueError):
                 for item in details:
                     if isinstance(item, dict) and str(item.get("@type", "")).endswith("RetryInfo"):
                         value = item.get("retryDelay", "")
-                        match = re.fullmatch(r"(\\d+(?:\\.\\d+)?)s", str(value))
+                        match = re.fullmatch(r"(\d+(?:\.\d+)?)s", str(value))
                         if match:
                             seconds = float(match.group(1))
                             break
