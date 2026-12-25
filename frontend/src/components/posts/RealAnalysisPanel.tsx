@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChevronDown, ChevronUp, FileText, Loader2, Pause, Play, Square } from "lucide-react";
 import { apiClient } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
-import { analysisTotals, type AnalysisProgress } from "./preparationAction";
+import { analysisTotals, type AnalysisProgress, type AnalysisStageProgress } from "./preparationAction";
 import { canLaunch, resultStatus } from "./realAnalysisState";
 import { TextTrial } from "./TextTrial";
 
@@ -21,6 +21,7 @@ type Ready = {
 type Run = {
   free_trial?: boolean;
   free_hold?: string | null;
+  worker_status?: "healthy" | "error" | "offline" | null;
   status: string;
   can_manage: boolean;
   draft_reports?: {
@@ -62,6 +63,32 @@ type Assessment = {
     };
   };
 };
+
+const STAGE_LABEL: Record<AnalysisStageProgress["stage"], string> = {
+  text: "Text analysis",
+  image: "Image analysis",
+  gif: "GIF analysis",
+  video: "Video analysis",
+  fusion: "Evidence fusion",
+  unknown_media: "Unsupported media",
+};
+
+function providerLabel(provider: string | null) {
+  if (provider === "gemini_free") return "Gemini · unpaid trial";
+  if (provider === "gemini_paid") return "Gemini · paid";
+  if (provider === "openai") return "OpenAI";
+  if (provider === "ollama_local") return "Local model";
+  if (provider === "safesphere_internal") return "SafeSphere · local";
+  return provider || "Provider not available";
+}
+
+function stageState(stage: AnalysisStageProgress) {
+  if (stage.running > 0) return "Worker active";
+  if (stage.retry > 0) return "Retry scheduled";
+  if (stage.queued > 0) return "Queued";
+  if (stage.total > 0 && stage.processed === stage.total) return "Finished";
+  return "Waiting";
+}
 
 export function RealAnalysisPanel({
   postId,
@@ -134,6 +161,24 @@ export function RealAnalysisPanel({
   const total = totals ? totals.successful + totals.waiting + totals.needsReview : 0;
   const assessed = totals ? totals.successful + totals.needsReview : 0;
   const percent = total > 0 ? Math.min(100, Math.round((assessed / total) * 100)) : null;
+  const stages = run?.stages ?? [];
+  const activeStages = stages.filter(stage => stage.running > 0);
+  const queuedStages = stages.filter(stage => stage.queued > 0 || stage.retry > 0);
+  const activityMessage = info.data?.free_hold
+    ? info.data.free_hold
+    : info.data?.worker_status === "offline"
+      ? "The local analysis scheduler is not responding."
+      : info.data?.worker_status === "error"
+        ? "The scheduler reported an error. Check the backend terminal."
+        : activeStages.length
+          ? "Active now: " + activeStages.map(stage => STAGE_LABEL[stage.stage]).join(", ") + "."
+          : queuedStages.length
+            ? "AI tasks are queued. The sequential worker will process them one at a time."
+            : run?.history_status === "pending" || run?.history_status === "running"
+              ? "The scheduler is preparing the first saved-comment batch."
+              : stages.length === 0
+                ? "No AI stage tasks have been created yet."
+                : "Waiting for the next processing task.";
   const statusLabel = run?.status === "paused"
     ? "Analysis paused"
     : run?.status === "completed"
@@ -142,9 +187,13 @@ export function RealAnalysisPanel({
         ? "Analysis stopped"
         : run?.status === "active" && !run.budget_approved
           ? "Waiting for approval"
-          : info.data?.free_hold
-            ? "Action needed"
-            : "Analysis in progress";
+          : info.data?.worker_status === "offline"
+            ? "Worker not detected"
+            : info.data?.worker_status === "error"
+              ? "Worker needs attention"
+              : info.data?.free_hold
+                ? "Waiting for Gemini"
+                : "Analysis in progress";
   const showRunCard = !!run && (active || run.status === "completed" || run.status === "stopped");
   const reportsReady = info.data?.draft_reports?.ready ?? 0;
 
@@ -192,39 +241,94 @@ export function RealAnalysisPanel({
               )}
             </div>
 
-            <div className="ss-progress-track h-2 rounded-full bg-muted">
-              {percent !== null ? (
-                <div
-                  className="h-full rounded-full bg-primary transition-[width] duration-700 ease-out"
-                  style={{ width: percent + "%" }}
-                />
-              ) : active && run?.status === "active" && !info.data?.free_hold ? (
-                <div className="ss-progress-indeterminate h-full rounded-full bg-primary" />
-              ) : (
-                <div className="h-full rounded-full bg-muted-foreground/30" />
-              )}
-            </div>
+            {percent !== null && (
+              <>
+                <div className="ss-progress-track h-2 rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width] duration-700 ease-out"
+                    style={{ width: percent + "%" }}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>{assessed.toLocaleString()} of {total.toLocaleString()} comments assessed</span>
+                  <span>
+                    {totals?.needsReview
+                      ? totals.needsReview.toLocaleString() + " need human review"
+                      : totals?.waiting
+                        ? totals.waiting.toLocaleString() + " remaining"
+                        : "All available comments assessed"}
+                  </span>
+                </div>
+              </>
+            )}
 
-            {total > 0 ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span>{assessed.toLocaleString()} of {total.toLocaleString()} comments assessed</span>
-                <span>
-                  {totals?.needsReview
-                    ? totals.needsReview.toLocaleString() + " need human review"
-                    : totals?.waiting
-                      ? totals.waiting.toLocaleString() + " remaining"
-                      : "All available comments assessed"}
-                </span>
-              </div>
-            ) : active ? (
-              <p className="text-xs text-muted-foreground">Preparing the analysis queue…</p>
-            ) : null}
+            {active && total === 0 && (
+              <p className="text-xs text-muted-foreground">{activityMessage}</p>
+            )}
           </div>
 
+          {active && info.data?.worker_status === "offline" && (
+            <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">
+              The analysis run is saved, but no local scheduler heartbeat was received. Start the backend with
+              <code className="mx-1 rounded bg-muted px-1 py-0.5">python -m app.hackathon</code>
+              from the backend folder. Starting Uvicorn alone does not execute queued AI tasks.
+            </p>
+          )}
+          {active && info.data?.worker_status === "error" && (
+            <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">
+              The local scheduler is alive but reported a worker error. Check the redacted backend terminal output.
+            </p>
+          )}
           {info.data?.free_hold && (
-            <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <p role="status" className="rounded-lg bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
               {info.data.free_hold}
             </p>
+          )}
+
+          {stages.length > 0 && (
+            <div className="space-y-2 border-t pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <h5 className="text-sm font-semibold">Processing by stage</h5>
+                <span className="text-xs text-muted-foreground">Live task counts</span>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {stages.map(stage => {
+                  const stagePercent = stage.total > 0 ? Math.round((stage.processed / stage.total) * 100) : 0;
+                  const good = stage.succeeded + stage.reused;
+                  return (
+                    <div key={stage.stage} className="rounded-lg border p-3 space-y-2">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium">{STAGE_LABEL[stage.stage]}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {stage.model ? providerLabel(stage.provider) + " · " + stage.model : providerLabel(stage.provider)}
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-xs font-medium tabular-nums">{stage.processed}/{stage.total}</span>
+                      </div>
+                      <div className="ss-progress-track h-1.5 rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out"
+                          style={{ width: stagePercent + "%" }}
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                        <span>{stageState(stage)}</span>
+                        <span>
+                          {stage.running > 0 ? stage.running + " active" : ""}
+                          {stage.running > 0 && stage.queued > 0 ? " · " : ""}
+                          {stage.queued > 0 ? stage.queued + " queued" : ""}
+                          {stage.retry > 0 ? (stage.running > 0 || stage.queued > 0 ? " · " : "") + stage.retry + " retry" : ""}
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Successful {good} · Partial {stage.partial} · Failed {stage.failed} · Unavailable {stage.unavailable}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
           {reportsReady > 0 && (
