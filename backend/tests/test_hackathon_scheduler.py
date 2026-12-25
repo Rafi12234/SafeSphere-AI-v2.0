@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+import pytest
 from app import hackathon_scheduler
 from app.hackathon_scheduler import cycle
 from app.real_run import POOLS,STAGES
