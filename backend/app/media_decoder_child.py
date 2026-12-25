@@ -8,7 +8,10 @@ import json
 import math
 import os
 from pathlib import Path
-import resource
+try:
+    import resource
+except ImportError:  # Windows: resource limits are applied by the parent Job Object.
+    resource=None
 import subprocess
 import sys
 import warnings
@@ -20,11 +23,12 @@ MAX_VIDEO_SECONDS=30
 MAX_JPEG=512_000
 
 def limits():
-    resource.setrlimit(resource.RLIMIT_CORE,(0,0))
-    resource.setrlimit(resource.RLIMIT_CPU,(40,40))
-    resource.setrlimit(resource.RLIMIT_AS,(768*1024*1024,768*1024*1024))
-    resource.setrlimit(resource.RLIMIT_FSIZE,(16*1024*1024,16*1024*1024))
-    resource.setrlimit(resource.RLIMIT_NOFILE,(64,64))
+    if resource is not None:
+        resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+        resource.setrlimit(resource.RLIMIT_CPU,(40,40))
+        resource.setrlimit(resource.RLIMIT_AS,(768*1024*1024,768*1024*1024))
+        resource.setrlimit(resource.RLIMIT_FSIZE,(16*1024*1024,16*1024*1024))
+        resource.setrlimit(resource.RLIMIT_NOFILE,(64,64))
     os.umask(0o077)
 
 def pillow():
@@ -102,65 +106,101 @@ def image_or_gif(root,kind,mime):
                 "frames":selected,"audio":"not_applicable",
                 "duration_ms":elapsed if complete and timing_known else None}
 
-def run_command(args,root,stdout=None):
-    # No shell, no inherited credentials, no remote protocols. stderr may
-    # contain untrusted metadata; discard it rather than expose it.
-    with (root/"command-output").open("wb") if stdout else open(os.devnull,"wb") as output:
-        subprocess.run(args,cwd=root,stdin=subprocess.DEVNULL,stdout=output,
-                       stderr=subprocess.DEVNULL,check=True,timeout=25)
-    if stdout:
-        data=(root/"command-output").read_bytes()
-        if len(data)>65536:
-            raise ValueError("probe output limit")
-        return json.loads(data)
-
 def video(root,mime):
-    container="mov" if mime=="video/mp4" else "matroska"
-    source=["-protocol_whitelist","file,pipe","-f",container]
-    if container=="mov":
-        source+=["-enable_drefs","0","-use_absolute_path","0"]
-    probe=run_command(["/usr/bin/ffprobe","-v","error","-max_alloc","67108864",*source,
-        "-show_entries","stream=index,codec_type,codec_name,width,height:format=duration",
-        "-of","json","input"],root,stdout=True)
-    streams=probe.get("streams",[])
-    visual=[s for s in streams if s.get("codec_type")=="video"]
-    audio=[s for s in streams if s.get("codec_type")=="audio"]
-    if len(streams)>8 or len(visual)!=1 or len(audio)>1:
-        raise ValueError("unsupported stream layout")
-    v=visual[0]
-    if v.get("codec_name") not in {"h264","hevc","mpeg4","vp8","vp9","av1"}:
-        raise ValueError("unsupported codec")
-    if not 0<int(v["width"])*int(v["height"])<=MAX_PIXELS:
-        raise ValueError("pixel limit")
-    if audio and audio[0].get("codec_name") not in {"aac","opus","vorbis","mp3","pcm_s16le"}:
-        raise ValueError("unsupported audio codec")
-    duration=float(probe["format"]["duration"])
-    if not math.isfinite(duration) or not 0<duration<=86400:
-        raise ValueError("unknown video duration")
-    window=min(duration,MAX_VIDEO_SECONDS)
-    interval=max(1.0,window/(MAX_FRAMES-1))
-    # Sampling timestamps are nominal offsets on the FPS filter grid, not
-    # verified original PTS. Never use these as exact evidence timestamps.
-    common=["/usr/bin/ffmpeg","-nostdin","-v","error","-max_alloc","67108864",
-            "-threads","1",*source,"-i","input","-t",str(window)]
-    run_command([*common,"-map","0:v:0","-an","-sn","-dn","-filter_threads","1",
-        "-vf",f"fps=1/{interval:.6f},scale=1024:1024:force_original_aspect_ratio=decrease",
-        "-frames:v",str(MAX_FRAMES),"-c:v","mjpeg","-threads","1","-q:v","5",
-        "-start_number","0","frame-%03d.jpg"],root)
-    files=sorted(root.glob("frame-*.jpg"))
-    if not files or len(files)>MAX_FRAMES:
-        raise ValueError("no bounded visual frames")
-    for path in files:
-        if not 0<path.stat().st_size<=MAX_JPEG:
-            raise ValueError("frame byte limit")
+    """Decode a local video through the bundled PyAV/FFmpeg wheels on Windows and Linux."""
+    import av
+    options={"protocol_whitelist":"file,pipe","max_alloc":"67108864"}
+    with av.open(str(root/"input"),mode="r",options=options) as container:
+        streams=list(container.streams)
+        visual=[s for s in streams if s.type=="video"]
+        audio=[s for s in streams if s.type=="audio"]
+        if len(streams)>8 or len(visual)!=1 or len(audio)>1:
+            raise ValueError("unsupported stream layout")
+        v=visual[0]
+        if v.codec_context.name not in {"h264","hevc","mpeg4","vp8","vp9","av1"}:
+            raise ValueError("unsupported video codec")
+        if not 0<int(v.codec_context.width)*int(v.codec_context.height)<=MAX_PIXELS:
+            raise ValueError("pixel limit")
+        if audio and audio[0].codec_context.name not in {"aac","opus","vorbis","mp3","pcm_s16le"}:
+            raise ValueError("unsupported audio codec")
+        duration_us=container.duration
+        if duration_us is not None:
+            duration=float(duration_us)/av.time_base
+        elif v.duration is not None and v.time_base is not None:
+            duration=float(v.duration*v.time_base)
+        else:
+            raise ValueError("unknown video duration")
+        if not math.isfinite(duration) or not 0<duration<=86400:
+            raise ValueError("unknown video duration")
+        window=min(duration,MAX_VIDEO_SECONDS)
+        interval=max(1.0,window/(MAX_FRAMES-1))
+        selected=[]
+        next_sample=0.0
+        for frame in container.decode(video=v.index):
+            stamp=frame.time
+            if stamp is not None:
+                stamp=float(stamp)
+                if not math.isfinite(stamp) or stamp<0:
+                    continue
+                if stamp>window:
+                    break
+            elif selected:
+                continue
+            if not selected or (stamp is not None and stamp+0.000001>=next_sample):
+                save_frame(frame.to_image(),root/f"frame-{len(selected):03d}.jpg")
+                selected.append({"index":len(selected),"timestamp_ms":round(len(selected)*interval*1000)})
+                next_sample=(len(selected))*interval
+                if len(selected)>=MAX_FRAMES:
+                    break
+        if not selected:
+            raise ValueError("no bounded visual frames")
+
     audio_state="absent"
     if audio:
-        run_command([*common,"-map","0:a:0","-vn","-sn","-dn","-ac","1","-ar","16000",
-            "-c:a","pcm_s16le","audio.wav"],root)
+        pcm=bytearray()
+        samples=0
+        with av.open(str(root/"input"),mode="r",options=options) as audio_container:
+            audio_stream=next(s for s in audio_container.streams if s.type=="audio")
+            resampler=av.AudioResampler(format="s16",layout="mono",rate=16000)
+            def collect(converted_frames):
+                nonlocal samples
+                for converted in converted_frames or ():
+                    remaining=480000-samples
+                    if remaining<=0:
+                        break
+                    count=min(converted.samples,remaining)
+                    chunk=converted.planes[0].to_bytes()[:count*2]
+                    if len(chunk)!=count*2:
+                        raise ValueError("incomplete audio frame")
+                    pcm.extend(chunk)
+                    samples+=count
+                    if len(pcm)>MAX_AUDIO_BYTES-44:
+                        raise ValueError("audio byte limit")
+            for frame in audio_container.decode(audio=audio_stream.index):
+                stamp=frame.time
+                if stamp is not None and float(stamp)>window:
+                    break
+                collect(resampler.resample(frame))
+                if samples>=480000:
+                    break
+            if samples<480000:
+                collect(resampler.resample(None))
+        if samples<=0:
+            raise ValueError("audio stream contained no decodable samples")
+        audio_buffer=__import__("io").BytesIO()
+        with wave.open(audio_buffer,"wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(16000)
+            wav.writeframes(bytes(pcm))
+        audio_bytes=audio_buffer.getvalue()
+        if not 0<len(audio_bytes)<=MAX_AUDIO_BYTES:
+            raise ValueError("audio byte limit")
+        (root/"audio.wav").write_bytes(audio_bytes)
         audio_state="extracted_prefix" if duration>window else "extracted"
+
     return {"coverage":"partial","reason":"sampled_video_untranscribed_audio",
-            "frames":[{"index":i,"timestamp_ms":round(i*interval*1000)} for i in range(len(files))],
-            "audio":audio_state,"duration_ms":round(duration*1000)}
+            "frames":selected,"audio":audio_state,"duration_ms":round(duration*1000)}
 
 def main():
     limits()
