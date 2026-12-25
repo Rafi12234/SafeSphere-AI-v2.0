@@ -6,7 +6,7 @@ This is the one local workflow for demonstrating a real Facebook Page, stored co
 
 1. Connect an authorized Facebook Page and display its posts.
 2. Fetch the selected post's full available comment history using Graph API pagination. Text and comment metadata are stored in Neon. Supported image, GIF and video files are captured separately and stored as private authenticated Cloudinary assets.
-3. After the owner reviews the stored content and confirms the trial, the local sequential scheduler analyzes saved text and retained media with Gemini.
+3. After the owner reviews the stored content and confirms the trial, the local project-aware scheduler analyzes saved text and retained media with Gemini, dispatching independent stages concurrently across available projects.
 4. Incident candidates are grouped. The report worker creates private PDF drafts from current retained evidence.
 5. The owner reviews each draft and can approve, request corrections or reject it.
 6. Only an approved latest report can be packaged and emailed to the configured personal Gmail test inbox after a separate explicit confirmation.
