@@ -17,7 +17,7 @@ def _check_pdf_runtime(settings):
         # on Windows and Linux; only a local Bengali font is required.
         from .report_pdf import check_font
         check_font()
-    except (ValueError,OSError,ImportError,subprocess.SubprocessError):
+    except Exception:
         raise SystemExit("Install reportlab[shaping] and ensure a Bengali font is available (Nirmala UI on Windows; Noto Sans Bengali on Linux)") from None
 
 
