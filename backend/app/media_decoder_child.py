@@ -108,9 +108,11 @@ def image_or_gif(root,kind,mime):
                 "duration_ms":elapsed if complete and timing_known else None}
 
 def video(root,mime):
-    """Decode a local video through the bundled PyAV/FFmpeg wheels on Windows and Linux."""
+    """Decode bounded video frames and optional audio in one PyAV container session."""
     import av
     options={"protocol_whitelist":"file,pipe","max_alloc":"67108864"}
+    audio_state="absent"
+    pcm=bytearray()
     with av.open(str(root/"input"),mode="r",options=options) as container:
         streams=list(container.streams)
         visual=[s for s in streams if s.type=="video"]
@@ -150,18 +152,14 @@ def video(root,mime):
             if not selected or (stamp is not None and stamp+0.000001>=next_sample):
                 save_frame(frame.to_image(),root/f"frame-{len(selected):03d}.jpg")
                 selected.append({"index":len(selected),"timestamp_ms":round(len(selected)*interval*1000)})
-                next_sample=(len(selected))*interval
+                next_sample=len(selected)*interval
                 if len(selected)>=MAX_FRAMES:
                     break
         if not selected:
             raise ValueError("no bounded visual frames")
 
-    audio_state="absent"
-    if audio:
-        pcm=bytearray()
-        samples=0
-        with av.open(str(root/"input"),mode="r",options=options) as audio_container:
-            audio_stream=next(s for s in audio_container.streams if s.type=="audio")
+        if audio:
+            samples=0
             resampler=av.AudioResampler(format="s16",layout="mono",rate=16000)
             def collect(converted_frames):
                 nonlocal samples
@@ -170,6 +168,8 @@ def video(root,mime):
                     if remaining<=0:
                         break
                     count=min(converted.samples,remaining)
+                    if not converted.planes:
+                        raise ValueError("audio frame has no samples")
                     chunk=converted.planes[0].to_bytes()[:count*2]
                     if len(chunk)!=count*2:
                         raise ValueError("incomplete audio frame")
@@ -177,7 +177,9 @@ def video(root,mime):
                     samples+=count
                     if len(pcm)>MAX_AUDIO_BYTES-44:
                         raise ValueError("audio byte limit")
-            for frame in audio_container.decode(audio=audio_stream.index):
+            container.seek(0)
+            audio_stream=audio[0]
+            for frame in container.decode(audio=audio_stream.index):
                 stamp=frame.time
                 if stamp is not None and float(stamp)>window:
                     break
@@ -186,8 +188,11 @@ def video(root,mime):
                     break
             if samples<480000:
                 collect(resampler.resample(None))
-        if samples<=0:
-            raise ValueError("audio stream contained no decodable samples")
+            if samples<=0:
+                raise ValueError("audio stream contained no decodable samples")
+            audio_state="extracted_prefix" if duration>window else "extracted"
+
+    if audio_state!="absent":
         audio_buffer=io.BytesIO()
         with wave.open(audio_buffer,"wb") as wav:
             wav.setnchannels(1)
@@ -198,7 +203,6 @@ def video(root,mime):
         if not 0<len(audio_bytes)<=MAX_AUDIO_BYTES:
             raise ValueError("audio byte limit")
         (root/"audio.wav").write_bytes(audio_bytes)
-        audio_state="extracted_prefix" if duration>window else "extracted"
 
     return {"coverage":"partial","reason":"sampled_video_untranscribed_audio",
             "frames":selected,"audio":audio_state,"duration_ms":round(duration*1000)}
