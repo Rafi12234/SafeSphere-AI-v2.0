@@ -5,7 +5,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 import subprocess
 
-RENDERER="reportlab-4.4-harfbuzz-bengali-v1"
+RENDERER="weasyprint-linux-reportlab-windows-v2"
 MAX_PDF=8*1024*1024
 def e(value):
     return escape(str(value) if value is not None else "Not available",quote=True)
@@ -56,13 +56,19 @@ def _font_paths():
     """Find a locally installed Bengali font without requiring Pango/Fontconfig on Windows."""
     from pathlib import Path
     import os
+    configured=os.environ.get("SAFESPHERE_BENGALI_FONT")
+    if configured:
+        regular=Path(configured)
+        if regular.is_file():
+            return regular,regular
+        raise ValueError("Configured Bengali font file is unavailable")
     if os.name=="nt":
         root=Path(os.environ.get("WINDIR",r"C:/Windows"))/"Fonts"
         regular=root/"Nirmala.ttf"
         bold=root/"Nirmalab.ttf"
         if regular.is_file():
             return regular,bold if bold.is_file() else regular
-        raise ValueError("Windows Bengali font Nirmala UI is unavailable")
+        raise ValueError("Windows Bengali font Nirmala UI is unavailable; set SAFESPHERE_BENGALI_FONT")
     match=subprocess.run(["fc-match","-f","%{file}","Noto Sans Bengali"],capture_output=True,text=True,timeout=5,check=True)
     regular=Path(match.stdout.strip())
     if not regular.is_file():
@@ -96,10 +102,18 @@ def _register_fonts():
 
 
 def check_font():
-    """Fail early unless a Bengali-capable, shapeable font is available."""
-    import reportlab
-    import uharfbuzz  # noqa: F401
-    _register_fonts()
+    """Check the renderer and Bengali font for the current operating system."""
+    if os.name=="nt":
+        import reportlab  # noqa: F401
+        import uharfbuzz  # noqa: F401
+        _register_fonts()
+        return
+    match=subprocess.run(["fc-match","-f","%{file}","Noto Sans Bengali"],
+        capture_output=True,text=True,timeout=5,check=True)
+    from pathlib import Path
+    if not Path(match.stdout.strip()).is_file():
+        raise ValueError("Noto Sans Bengali report font unavailable")
+    from weasyprint import HTML  # noqa: F401
 
 
 def _paragraph_text(value):
@@ -107,7 +121,15 @@ def _paragraph_text(value):
 
 
 def render(manifest):
-    """Render a bounded, static PDF using ReportLab; no browser, Pango or network fetches."""
+    """Render a bounded static PDF with the native platform renderer."""
+    if os.name!="nt":
+        from weasyprint import HTML
+        def deny(*args,**kwargs):
+            raise ValueError("External PDF resource prohibited")
+        raw=HTML(string=html_report(manifest),url_fetcher=deny).write_pdf()
+        if not raw.startswith(b"%PDF-") or not 0<len(raw)<=MAX_PDF:
+            raise ValueError("PDF output bound")
+        return raw
     from io import BytesIO
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_LEFT
