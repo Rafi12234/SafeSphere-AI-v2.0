@@ -18,6 +18,7 @@ MODEL=re.compile(r"gemini-[a-z0-9][a-z0-9.-]{0,100}")
 # AQ. keys are 53 characters total: the prefix plus 50 URL-safe characters.
 KEY=re.compile(r"[A-Za-z0-9_-]{20,256}")
 AUTH_KEY=re.compile(r"AQ\.[A-Za-z0-9_-]{50}")
+PROJECT_ID=re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 class Blocked(ValueError):pass
 class Ambiguous(Blocked):pass
 class Quota(Blocked):pass
