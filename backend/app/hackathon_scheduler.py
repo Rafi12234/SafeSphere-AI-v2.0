@@ -58,7 +58,11 @@ def cycle(engine, settings, cursors, *, page=run_page, worker=process_one, ready
         project_available = True
         if pool in STAGES and getattr(settings, "ai_real_provider", None) == "gemini_free":
             from .gemini_project_scheduler import project_pool_status
-            project_available = project_pool_status(engine, settings)["available"] > 0
+            try:
+                project_available = project_pool_status(engine, settings)["available"] > 0
+            except ValueError:
+                LOG.error("Gemini project keyring configuration is invalid; analysis remains queued")
+                project_available = False
         elif pool in STAGES:
             project_available = ready(engine, settings.gemini_paid_min_interval_seconds)
         if pool in STAGES and (
