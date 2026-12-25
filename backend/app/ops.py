@@ -13,7 +13,7 @@ INSTANCE=uuid4()
 LAST={}
 LOCK=threading.Lock()
 SAMPLES=deque(maxlen=4096)
-WORKERS={"ingestion","media","a3","a4","a5","telegram",*("scheduler_"+s for s in ("history","fresh","text","image","gif","video","fusion"))}
+WORKERS={"ingestion","media","a3","a4","a5","telegram","hackathon_scheduler",*("scheduler_"+s for s in ("history","fresh","text","image","gif","video","fusion"))}
 BUCKETS=(10,25,50,100,250,500,1000,2500,5000,10000,30000)
 def api_record(elapsed,status):
     with LOCK:SAMPLES.append((time.monotonic(),max(0,elapsed),int(status)))
