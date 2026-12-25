@@ -117,7 +117,7 @@ def decode(source,stream):
             raise StorageError("Decoder input integrity mismatch")
         child=Path(__file__).with_name("media_decoder_child.py")
         if os.name=="nt":
-            system_root=os.environ.get("SystemRoot",r"C:\\Windows")
+            system_root=os.environ.get("SystemRoot",r"C:/Windows")
             env={"PATH":os.pathsep.join((str(Path(sys.executable).parent),str(Path(system_root)/"System32"))),
                  "SystemRoot":system_root,"WINDIR":system_root,"TEMP":str(root),"TMP":str(root),"HOME":str(root)}
             flags=0x00000004|0x08000000|0x00000200  # suspended, no window, new process group
