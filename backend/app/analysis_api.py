@@ -141,11 +141,26 @@ def run_status(job_id:UUID,request:Request,db:SessionDep):
     if free_trial and run["status"]=="active":
         from .hackathon_scheduler import free_quota_ready,cooldown
         until=cooldown(db)
-        if until:free_hold="Gemini quota cooldown until "+until.isoformat()
-        elif not free_quota_ready(get_engine(),get_settings()):free_hold="Local daily free-call limit reached"
-        elif db.execute(text("""SELECT EXISTS(SELECT 1 FROM ai_cost_reservations r JOIN ai_price_catalog p ON p.id=r.price_id
-            JOIN model_registry m ON m.id=p.model_revision_id WHERE m.provider=\'gemini_free\' AND r.status=\'ambiguous\')""")).scalar_one():
-            free_hold="Gemini rejected or did not confirm a request; inspect provider quota and reconcile before resuming"
+        ambiguous=db.execute(text("""SELECT EXISTS(SELECT 1 FROM ai_cost_reservations r
+            JOIN ai_price_catalog p ON p.id=r.price_id JOIN model_registry m ON m.id=p.model_revision_id
+            WHERE m.provider='gemini_free' AND r.status='ambiguous')""")).scalar_one()
+        inflight=db.execute(text("""SELECT EXISTS(SELECT 1 FROM ai_cost_reservations r
+            JOIN ai_price_catalog p ON p.id=r.price_id JOIN model_registry m ON m.id=p.model_revision_id
+            WHERE m.provider='gemini_free' AND r.status='submitted')""")).scalar_one()
+        latest=db.execute(text("""SELECT max(r.submitted_at) FROM ai_cost_reservations r
+            JOIN ai_price_catalog p ON p.id=r.price_id JOIN model_registry m ON m.id=p.model_revision_id
+            WHERE m.provider='gemini_free'""")).scalar_one()
+        if until:
+            free_hold="Gemini quota cooldown until "+until.isoformat()
+        elif ambiguous:
+            free_hold="Gemini has an unconfirmed request. Further calls are safely paused until it is reconciled."
+        elif inflight:
+            free_hold="A Gemini request is still in progress. The next request waits for its response."
+        elif latest and latest > db.execute(text("SELECT now()-make_interval(secs=>:seconds)"),
+                {"seconds":max(12,settings.gemini_paid_min_interval_seconds)}).scalar_one():
+            free_hold="Waiting for Gemini request pacing (minimum 12 seconds between starts)."
+        elif not free_quota_ready(get_engine(),settings):
+            free_hold="Local daily free-call limit reached"
     return {"job_id":str(job_id),"status":run["status"],"progress":progress,"free_trial":free_trial,"free_hold":free_hold,
         "worker_status":worker_status,
         "budget":{k:str(v) for k,v in budget.items()} if budget else None,"can_manage":real_run._owner(db,w,actor),
