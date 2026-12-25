@@ -197,10 +197,18 @@ export function RealAnalysisPanel({
             : info.data?.worker_status === "error"
               ? "Worker needs attention"
               : info.data?.free_hold?.includes("unconfirmed")
-              ? "Action needed"
-              : info.data?.free_hold
-                ? "Waiting for Gemini"
-                : "Analysis in progress";
+                ? "Action needed"
+                : info.data?.free_hold
+                  ? "Waiting for Gemini"
+                  : activeStages.length
+                    ? "Processing"
+                    : queuedStages.length
+                      ? "Queued for AI"
+                      : run?.history_status === "pending" || run?.history_status === "running"
+                        ? "Preparing batch"
+                        : info.data?.worker_status === "healthy"
+                          ? "Waiting for batch"
+                          : "Analysis in progress";
   const showRunCard = !!run && (active || run.status === "completed" || run.status === "stopped");
   const reportsReady = info.data?.draft_reports?.ready ?? 0;
 
