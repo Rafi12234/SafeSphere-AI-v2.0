@@ -13,7 +13,7 @@ from .ai_media_input import prepare_media_source,current_source,valid_source
 from .media_storage import StorageError
 from .ai_results import digest
 
-DECODER_VERSION="ss019-pillow13-ffmpeg-v1"
+DECODER_VERSION="ss019-pillow13-pyav-v2"
 MAX_FRAMES=16
 MAX_FRAME_BYTES=512_000
 MAX_AUDIO_BYTES=1_000_000
