@@ -68,8 +68,6 @@ def _windows_decoder_job(proc,*,memory_limit=768*1024*1024,cpu_seconds=40):
     kernel32.SetInformationJobObject.restype=wintypes.BOOL
     kernel32.AssignProcessToJobObject.argtypes=[wintypes.HANDLE,wintypes.HANDLE]
     kernel32.AssignProcessToJobObject.restype=wintypes.BOOL
-    kernel32.ResumeThread.argtypes=[wintypes.HANDLE]
-    kernel32.ResumeThread.restype=wintypes.DWORD
     kernel32.CloseHandle.argtypes=[wintypes.HANDLE]
     kernel32.CloseHandle.restype=wintypes.BOOL
 
@@ -87,8 +85,6 @@ def _windows_decoder_job(proc,*,memory_limit=768*1024*1024,cpu_seconds=40):
             raise OSError(ctypes.get_last_error(),"SetInformationJobObject failed")
         if not kernel32.AssignProcessToJobObject(handle,wintypes.HANDLE(int(proc._handle))):
             raise OSError(ctypes.get_last_error(),"AssignProcessToJobObject failed")
-        if kernel32.ResumeThread(wintypes.HANDLE(int(proc._thread)))==0xFFFFFFFF:
-            raise OSError(ctypes.get_last_error(),"ResumeThread failed")
         return kernel32,handle
     except Exception:
         kernel32.CloseHandle(handle)
@@ -120,7 +116,7 @@ def decode(source,stream):
             system_root=os.environ.get("SystemRoot",r"C:/Windows")
             env={"PATH":os.pathsep.join((str(Path(sys.executable).parent),str(Path(system_root)/"System32"))),
                  "SystemRoot":system_root,"WINDIR":system_root,"TEMP":str(root),"TMP":str(root),"HOME":str(root)}
-            flags=0x00000004|0x08000000|0x00000200  # suspended, no window, new process group
+            flags=0x08000000|0x00000200  # no window, new process group
             proc=subprocess.Popen([sys.executable,"-I",str(child),source.kind,source.mime],cwd=root,env=env,
                 stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=flags)
             try:
