@@ -288,6 +288,10 @@ def run(engine,s,body,approval,reservation_id,*,client_factory=None):
                     buf.extend(chunk)
         response_received=True
         if status != 200:
+            if status >= 500 or status in (408,425):
+                project_scheduler.release_project(engine,project_id,reservation_id)
+                project_released=True
+                raise ValueError("Gemini response was not confirmed")
             try:
                 error_body=json.loads(buf,object_pairs_hook=g.unique) if buf else {}
             except (ValueError,TypeError):
