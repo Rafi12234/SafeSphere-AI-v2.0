@@ -17,7 +17,7 @@ Pillow==13.0.0
 av>=19.1,<20
 
 # SS-026 Windows PDF renderer; Linux retains WeasyPrint/Pango.
-reportlab[shaping]>=4.4,<5
+reportlab[shaping]>=4.4,<5; sys_platform == "win32"
 weasyprint==70.0; sys_platform != "win32"
 
 # Windows IANA timezone support for Gemini quota journal.
