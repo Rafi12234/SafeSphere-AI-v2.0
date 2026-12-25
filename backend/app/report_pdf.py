@@ -5,7 +5,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 import subprocess
 
-RENDERER="weasyprint-70.0-noto-bengali-v1"
+RENDERER="reportlab-4.4-harfbuzz-bengali-v1"
 MAX_PDF=8*1024*1024
 def e(value):
     return escape(str(value) if value is not None else "Not available",quote=True)
