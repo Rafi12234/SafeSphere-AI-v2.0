@@ -193,6 +193,10 @@ def test_selective_trial_through_private_pdf(monkeypatch,tmp_path):
         # A separate safe selection must neither generate a draft nor retire c1.
         job=UUID(start([choices["c2"]]).json()["job_id"])
         assert real_run.process_one(engine,s,w,job,"history")=="fetched"
+        with Session(engine) as db:
+            db.execute(text("""UPDATE gemini_project_quota SET last_started_at=now()-interval '10 seconds'
+                WHERE project_id='single-project'"""))
+            db.commit()
         def safe_handler(req):
             data=json.loads(json.loads(req.content)["contents"][0]["parts"][0]["text"])
             assert data["text"]=="Unselected text"
