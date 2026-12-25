@@ -42,7 +42,7 @@ def test_text_profile_is_explicit_and_has_no_media_or_mail(monkeypatch,tmp_path)
     assert not storage_configured(s) and not s.smtp_email
     assert real_run.enabled_stages(s)==("text",)
     with pytest.raises(ValueError,match="Media"):
-        gemini_free_provider.run(s,{"model":s.gemini_model,"input":[{},{"content":[]}]},
+        gemini_free_provider.run(object(),s,{"model":s.gemini_model,"input":[{},{"content":[]}]},
             SimpleNamespace(provider="gemini_free",revision=s.gemini_expected_model_version))
     monkeypatch.setenv("HOME",str(tmp_path))
     store=PrivateStorage(s)
@@ -166,6 +166,8 @@ def test_selective_trial_through_private_pdf(monkeypatch,tmp_path):
         with Session(engine) as db:
             assert db.execute(text("""UPDATE processing_tasks SET available_at=now()
                 WHERE workspace_id=:w AND status='retry' AND available_at>now()+interval '70 seconds'"""),{"w":w}).rowcount==1
+            db.execute(text("""UPDATE gemini_project_quota SET cooldown_until=now(),
+                last_started_at=now()-interval '10 seconds' WHERE project_id='single-project'"""))
             db.commit()
         assert classify(handler)=="completed" and len(sent)==2
         assert client.get(run+"/comments/"+choices["c2"]["comment_id"]).json()["outcome"]=="excluded"
