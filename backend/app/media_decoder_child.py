@@ -215,6 +215,12 @@ def main():
 if __name__=="__main__":
     try:
         main()
-    except Exception:
-        # Never serialize decoder diagnostics, metadata or local paths.
+    except Exception as exc:
+        # Expose only the exception class for bounded diagnostics; never serialize
+        # decoder messages, untrusted metadata, source paths or frame contents.
+        try:
+            (Path.cwd()/"failure.json").write_text(
+                json.dumps({"error_type":type(exc).__name__},separators=(",",":")),encoding="utf-8")
+        except Exception:
+            pass
         sys.exit(1)
