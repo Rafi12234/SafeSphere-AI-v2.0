@@ -140,9 +140,11 @@ export function RealAnalysisPanel({
       ? "Analysis complete"
       : run?.status === "stopped"
         ? "Analysis stopped"
-        : info.data?.free_hold
-          ? "Action needed"
-          : "Analysis in progress";
+        : run?.status === "active" && !run.budget_approved
+          ? "Waiting for approval"
+          : info.data?.free_hold
+            ? "Action needed"
+            : "Analysis in progress";
   const showRunCard = !!run && (active || run.status === "completed" || run.status === "stopped");
   const reportsReady = info.data?.draft_reports?.ready ?? 0;
 
@@ -180,7 +182,9 @@ export function RealAnalysisPanel({
                       ? "Processing is paused. Resume whenever you're ready."
                       : run?.status === "stopped"
                         ? "This analysis run has been stopped."
-                        : "Reviewing saved comments and their attached media."}
+                        : info.data?.free_hold
+                          ? "Waiting for the AI provider before continuing."
+                          : "Reviewing saved comments and their attached media."}
                 </p>
               </div>
               {percent !== null && (
@@ -194,7 +198,7 @@ export function RealAnalysisPanel({
                   className="h-full rounded-full bg-primary transition-[width] duration-700 ease-out"
                   style={{ width: percent + "%" }}
                 />
-              ) : active ? (
+              ) : active && run?.status === "active" && !info.data?.free_hold ? (
                 <div className="ss-progress-indeterminate h-full rounded-full bg-primary" />
               ) : (
                 <div className="h-full rounded-full bg-muted-foreground/30" />
