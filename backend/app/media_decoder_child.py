@@ -14,7 +14,6 @@ try:
     import resource
 except ImportError:  # Windows: resource limits are applied by the parent Job Object.
     resource=None
-import subprocess
 import sys
 import warnings
 
