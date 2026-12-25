@@ -79,7 +79,7 @@ function SavedCommentBrowser({ postId, state, advanced }: { postId: string; stat
       <div className="flex flex-wrap gap-3 items-center justify-between">
         <div>
           <h4 className="text-sm font-medium">Saved comments</h4>
-          <p className="text-xs text-muted-foreground">Newest first · up to 50 per page</p>
+          <p className="text-xs text-muted-foreground">Review the original comment and any saved media.</p>
         </div>
         <div className="flex gap-2 items-center">
           <label htmlFor={"comment-type-" + postId} className="text-xs">Type</label>
@@ -92,7 +92,7 @@ function SavedCommentBrowser({ postId, state, advanced }: { postId: string; stat
             {FILTERS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
           </select>
           <Button size="sm" variant="outline" disabled={page.isFetching} onClick={refresh}>
-            <RefreshCw className="size-3 mr-1" /> Reload list
+            <RefreshCw className="size-3 mr-1" /> Refresh
           </Button>
         </div>
       </div>
@@ -112,7 +112,7 @@ function SavedCommentBrowser({ postId, state, advanced }: { postId: string; stat
               {comment.created_time && !Number.isNaN(Date.parse(comment.created_time)) && (
                 <span className="text-xs text-muted-foreground">{new Date(comment.created_time).toLocaleString()}</span>
               )}
-              <span className="text-xs text-muted-foreground">{comment.content_type}{advanced && comment.content_version ? " · v" + comment.content_version : ""}{comment.source_status !== "available" ? " · " + comment.source_status : ""}</span>
+              {(comment.content_type !== "text" || comment.source_status !== "available" || advanced) && <span className="text-xs text-muted-foreground">{comment.content_type === "mixed" ? "Text + media" : comment.content_type === "text" ? "" : comment.content_type.toUpperCase()}{advanced && comment.content_version ? " · v" + comment.content_version : ""}{comment.source_status !== "available" ? " · " + comment.source_status : ""}</span>}
             </div>
             {advanced && comment.author && <AuthorMetadataPanel key={comment.author.id} author={comment.author} />}
             <CommentContent message={comment.message} attachment={comment.attachment} permalink={comment.permalink} stored />
@@ -121,7 +121,7 @@ function SavedCommentBrowser({ postId, state, advanced }: { postId: string; stat
         ))}
       </ol>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-        <span className="text-xs text-muted-foreground">{items.length} on this page (not total)</span>
+        <span className="text-xs text-muted-foreground">Showing {items.length} comments</span>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" disabled={page.isFetching || navigation.back.length === 0}
             onClick={() => setNavigation(previousNavigation)}>Previous</Button>
@@ -132,7 +132,6 @@ function SavedCommentBrowser({ postId, state, advanced }: { postId: string; stat
             }}>Next 50</Button>
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">Captured media plays from private storage. Uncaptured Facebook links may expire.</p>
     </section>
   );
 }
@@ -184,7 +183,7 @@ export function PersistentCommentsPanel({ posts }: { posts: PostViewModel[] }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-2xl">
           <h3 className="text-base font-semibold flex items-center gap-2"><Database className="size-4" /> Selected posts</h3>
-          <p className="text-xs text-muted-foreground mt-1">Fetch comments, review the saved text, then start analysis. You can return to this page to check progress.</p>
+          <p className="text-xs text-muted-foreground mt-1">Saved comments, media and AI results for your selected posts.</p>
           {busyCount > 0 && <p role="status" className="text-xs text-muted-foreground mt-1">{busyCount} post(s) retrieving comments in the background. You can leave this page.</p>}
         </div>
         {action && <Button size="sm" disabled={isLoading || !data?.enabled || enqueue.isPending}
@@ -231,7 +230,7 @@ export function PersistentCommentsPanel({ posts }: { posts: PostViewModel[] }) {
       })}
       <div className="border-t pt-2">
         <Button size="sm" variant="ghost" aria-expanded={advanced} onClick={() => {setAdvanced(value=>!value);setConfirmRefresh(false);}}>
-          {advanced ? "Hide advanced options" : "Advanced options"}
+          {advanced ? "Hide more options" : "More options"}
         </Button>
         {advanced && <div className="space-y-2 mt-2">
           <p className="text-xs text-muted-foreground">Diagnostic controls for limited provider-order updates and full history. A limited check can miss changes; absence does not prove deletion. These actions do not run AI.</p>
