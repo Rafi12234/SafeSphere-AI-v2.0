@@ -33,6 +33,23 @@ def keys(s):
         raise Blocked("Invalid Gemini credential list")
     return values
 
+def project_keyring(s):
+    """Pair each API key with its independently quota-scoped Google project ID."""
+    values=keys(s)
+    if not values:
+        return ()
+    raw=getattr(s,"gemini_project_ids","").strip()
+    if not raw:
+        if len(values)==1:
+            return (("single-project",values[0]),)
+        raise Blocked("GEMINI_PROJECT_IDS must map one distinct project ID to every Gemini API key")
+    project_ids=tuple(x.strip() for x in raw.split(","))
+    if len(project_ids)!=len(values) or any(not PROJECT_ID.fullmatch(x) for x in project_ids):
+        raise Blocked("GEMINI_PROJECT_IDS must contain one valid project ID per Gemini API key")
+    if len(set(project_ids))!=len(project_ids):
+        raise Blocked("Each Gemini API key must map to a distinct project ID")
+    return tuple(zip(project_ids,values))
+
 def configured(s):
     return bool(s.gemini_demo_enabled and s.gemini_free_project_confirmed and keys(s)
         and MODEL.fullmatch(s.gemini_model) and (MODEL.fullmatch(s.gemini_expected_model_version)
