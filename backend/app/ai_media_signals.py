@@ -10,7 +10,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
-import io,json,os,re,signal,subprocess,sys,wave
+import io,json,os,re,signal,subprocess,sys,wave,shutil
 from .ai_results import digest
 
 VERSION="ss019-local-ocr-asr-v1"
@@ -37,21 +37,46 @@ class Signals:
     def key(self):
         return digest(self.manifest())
 
-def _run(args,root,timeout):
-    # A separate subprocess applies limits before executing the reviewed binary.
-    # Process-group kill includes child processes. OS network isolation is a
-    # deployment prerequisite, not promised by subprocess alone.
+def _run(args,root,timeout,memory_limit=768*1024*1024):
+    """Run a trusted local signal executable with bounded resources and no app secrets."""
     output=root/"stdout"
+    command=[sys.executable,"-I",str(Path(__file__).with_name("media_signal_child.py")),*map(str,args)]
     with output.open("wb") as dst:
-        proc=subprocess.Popen([sys.executable,"-I",str(Path(__file__).with_name("media_signal_child.py")),*map(str,args)],
-            cwd=root,env={"PATH":"/usr/bin:/bin","HOME":str(root),"LANG":"C.UTF-8","OMP_THREAD_LIMIT":"1"},
-            stdin=subprocess.DEVNULL,stdout=dst,stderr=subprocess.DEVNULL,start_new_session=True)
+        if os.name=="nt":
+            system_root=os.environ.get("SystemRoot",r"C:/Windows")
+            executable=Path(str(args[0])).resolve()
+            env={"PATH":os.pathsep.join((str(Path(sys.executable).parent),str(executable.parent),
+                    str(Path(system_root)/"System32"))),
+                 "SystemRoot":system_root,"WINDIR":system_root,"TEMP":str(root),"TMP":str(root),
+                 "HOME":str(root),"OMP_THREAD_LIMIT":"1"}
+            flags=0x00000004|0x08000000|0x00000200
+            proc=subprocess.Popen(command,cwd=root,env=env,stdin=subprocess.DEVNULL,
+                stdout=dst,stderr=subprocess.DEVNULL,creationflags=flags)
+            from .ai_media_decode import _windows_decoder_job,_close_windows_job
+            try:
+                job=_windows_decoder_job(proc,memory_limit=memory_limit,cpu_seconds=min(int(timeout),80))
+            except Exception:
+                proc.kill();proc.wait()
+                raise ValueError("Windows local signal resource isolation unavailable") from None
+        else:
+            env={"PATH":"/usr/bin:/bin","HOME":str(root),"LANG":"C.UTF-8","OMP_THREAD_LIMIT":"1"}
+            proc=subprocess.Popen(command,cwd=root,env=env,stdin=subprocess.DEVNULL,
+                stdout=dst,stderr=subprocess.DEVNULL,start_new_session=True)
+            job=None
         try:
             if proc.wait(timeout=timeout)!=0:
                 raise ValueError("Local signal extractor rejected input")
         except subprocess.TimeoutExpired:
-            os.killpg(proc.pid,signal.SIGKILL);proc.wait()
+            if os.name=="nt":
+                _close_windows_job(job)
+                job=None
+                proc.wait(timeout=5)
+            else:
+                os.killpg(proc.pid,signal.SIGKILL);proc.wait()
             raise ValueError("Local signal deadline exceeded") from None
+        finally:
+            if os.name=="nt":
+                _close_windows_job(job)
     if output.stat().st_size>65536:
         raise ValueError("Local output too large")
     return output.read_bytes()
@@ -59,8 +84,16 @@ def _run(args,root,timeout):
 def _ocr_frame(frame,root,timeout):
     if sha256(frame.jpeg).hexdigest()!=frame.sha256_hex:
         raise ValueError("Frame integrity")
+    executable=shutil.which("tesseract")
+    if not executable and os.name=="nt":
+        program_files=Path(os.environ.get("ProgramFiles",r"C:/Program Files"))
+        candidate=program_files/"Tesseract-OCR"/"tesseract.exe"
+        if candidate.is_file():
+            executable=str(candidate)
+    if not executable:
+        raise ValueError("Local Tesseract OCR is not installed")
     image=root/"frame.jpg";image.write_bytes(frame.jpeg)
-    raw=_run(["/usr/bin/tesseract",image,"stdout","-l","eng+ben","--psm","11"],root,timeout)
+    raw=_run([executable,image,"stdout","-l","eng+ben","--psm","11"],root,timeout)
     value=raw.decode("utf-8",errors="strict").strip()
     return value[:MAX_OCR_CHARS],len(value)>MAX_OCR_CHARS
 
@@ -121,7 +154,7 @@ def _asr(derivation,settings,root):
             raise ValueError("Unexpected audio format")
         clip_ms=round(audio.getnframes()/16)
     source=root/"audio.wav";source.write_bytes(wav)
-    _run([cli,"-m",model,"-f",source,"-l","auto","-t","2","-oj","-of",root/"asr"],root,90)
+    _run([cli,"-m",model,"-f",source,"-l","auto","-t","2","-oj","-of",root/"asr"],root,90,memory_limit=4*1024**3)
     out=root/"asr.json"
     if not out.is_file() or out.is_symlink() or out.stat().st_size>65536:
         raise ValueError("Missing bounded ASR output")
