@@ -144,10 +144,10 @@ def decode(source,stream):
                         if isinstance(candidate,str) and candidate.isidentifier():
                             error_type=candidate
                         if (isinstance(location,str) and location.isidentifier()
-                                and isinstance(module,str) and module.startswith("av.")
-                                and isinstance(filename,str) and filename.endswith((".py",".pyx",".pxd"))
+                                and isinstance(module,str) and len(module)<128
+                                and isinstance(filename,str) and len(filename)<128
                                 and type(line) is int and 0<line<1000):
-                            error_type=f"{error_type} at {module}.{location}:{line}"
+                            error_type=f"{error_type} at {module}.{location}:{line} ({filename})"
                     except (OSError,ValueError,TypeError):
                         pass
                 raise StorageError(f"Media decoder rejected input ({error_type})")
