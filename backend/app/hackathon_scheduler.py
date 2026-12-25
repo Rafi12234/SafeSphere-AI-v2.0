@@ -101,6 +101,8 @@ def cycle(engine, settings, cursors, *, page=run_page, worker=process_one, ready
             cursors[pool]=job
             stage_jobs.append((pool,workspace,job))
         if stage_jobs:
+            # Advance fairly even when an earlier stage is idle or blocked.
+            cursors["_stage_offset"]=(allowed.index(stage_jobs[-1][0])+1)%len(allowed)
             # PostgreSQL project-row locks ensure concurrent calls receive different
             # projects. A project has at most one in-flight provider request.
             with ThreadPoolExecutor(max_workers=len(stage_jobs),thread_name_prefix="safesphere-gemini") as executor:
@@ -114,8 +116,6 @@ def cycle(engine, settings, cursors, *, page=run_page, worker=process_one, ready
                         LOG.exception("Gemini analysis stage %s failed; it will be retried",pool)
                         result="error"
                     counts[result]=counts.get(result,0)+1
-                    if result not in ("idle","blocked","disabled"):
-                        cursors["_stage_offset"]=(allowed.index(pool)+1)%len(allowed)
         _run_pool(engine,settings,cursors,"fusion",page,worker,counts)
         return counts
 
