@@ -37,3 +37,67 @@ def test_round_robin_after_a_provider_dispatch():
         order.clear()
         cycle(None,s,cursors,page=page,worker=worker,ready=ready)
         assert order==[expected]
+
+
+def test_hackathon_runtime_runs_pipeline_in_one_sequential_order(monkeypatch):
+    from app import (a4_reports, ai_incidents, hackathon_report_worker,
+                     hackathon_scheduler, ingestion_worker, media_worker,
+                     processing_queue, webhook_worker)
+
+    settings = SimpleNamespace(
+        safesphere_profile="hackathon",
+        comment_ingestion_enabled=True,
+        meta_webhook_enabled=True,
+        outbox_dispatch_enabled=True,
+        media_storage_enabled=True,
+        gemini_free_text_only=False,
+        ai_real_scheduler_enabled=True,
+        ai_incidents_enabled=True,
+        ai_reports_enabled=True,
+    )
+    order = []
+    monkeypatch.setattr(webhook_worker, "process_one_event",
+                        lambda *a: order.append("webhook") or True)
+    monkeypatch.setattr(ingestion_worker, "process_one_page",
+                        lambda *a: order.append("ingestion") or True)
+    monkeypatch.setattr(processing_queue, "dispatch_outbox",
+                        lambda *a, **k: order.append("outbox") or 2)
+    monkeypatch.setattr(media_worker, "process_one_media",
+                        lambda *a: order.append("media") or True)
+    monkeypatch.setattr(hackathon_scheduler, "configured", lambda s: True)
+    monkeypatch.setattr(hackathon_scheduler, "cycle",
+                        lambda *a: order.append("analysis") or {"completed": 1})
+    monkeypatch.setattr(ai_incidents, "process_one",
+                        lambda *a: order.append("incidents") or True)
+    monkeypatch.setattr(hackathon_report_worker, "process_one",
+                        lambda *a: order.append("draft") or "queued")
+    monkeypatch.setattr(a4_reports, "process_one",
+                        lambda *a: order.append("pdf") or "ready")
+
+    counts = hackathon_scheduler.runtime_cycle(None, settings, {})
+
+    assert order == ["webhook", "ingestion", "outbox", "media",
+                     "analysis", "incidents", "draft", "pdf"]
+    assert counts == {
+        "webhook": 1, "ingestion": 1, "outbox": 2, "media": 1,
+        "analysis_completed": 1, "incidents": 1,
+        "draft_queued": 1, "pdf_ready": 1,
+    }
+
+
+def test_hackathon_text_only_runtime_skips_media_and_unconfigured_ai(monkeypatch):
+    from app import hackathon_scheduler
+
+    settings = SimpleNamespace(
+        safesphere_profile="hackathon",
+        comment_ingestion_enabled=False,
+        outbox_dispatch_enabled=False,
+        media_storage_enabled=True,
+        gemini_free_text_only=True,
+        ai_real_scheduler_enabled=True,
+        ai_incidents_enabled=False,
+        ai_reports_enabled=False,
+    )
+    monkeypatch.setattr(hackathon_scheduler, "configured", lambda s: False)
+
+    assert hackathon_scheduler.runtime_cycle(None, settings, {}) == {}
