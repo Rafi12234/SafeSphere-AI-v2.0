@@ -17,6 +17,10 @@ def keyring(settings):
 
 
 def _sync_projects(db, entries):
+    # Clear orphaned leases only after their cost reservation is no longer unresolved.
+    db.execute(text("""UPDATE gemini_project_quota g SET active_reservation_id=NULL,updated_at=now()
+        FROM ai_cost_reservations r
+        WHERE g.active_reservation_id=r.id AND r.status NOT IN ('submitted','ambiguous')"""))
     for project_id, api_key in entries:
         from hashlib import sha256
         fingerprint = sha256(api_key.encode("utf-8")).hexdigest()
