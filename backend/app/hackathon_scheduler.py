@@ -1,4 +1,4 @@
-"""One in-process sequential runtime for the local hackathon profile.
+"""One in-process runtime for the local hackathon profile.
 
 The API process owns one scheduler thread. The functions below reuse the
 existing ingestion, storage, analysis, incident and report services; they are
@@ -21,8 +21,8 @@ from .real_scheduler import run_page
 LOG = logging.getLogger("safesphere.hackathon")
 
 
-# Do not dispatch a second provider request while an earlier request is
-# unresolved or inside the configured minimum interval.
+# Paid providers use a single global dispatch gate. Free Gemini uses the
+# separate per-project scheduler below.
 def provider_ready(engine, seconds):
     with Session(engine) as db:
         return db.execute(text("""SELECT NOT EXISTS(
@@ -179,8 +179,8 @@ def runtime_cycle(engine, settings, cursors):
         except Exception:
             LOG.error("Media capture step failed; it will be retried")
 
-    # 4. Analyze text and media. cycle() checks the shared provider cooldown
-    # before every stage, so Gemini calls are serialized and quota-aware.
+    # 4. Analyze text and media. Free Gemini stages fan out only across ready,
+    # independently quota-scoped projects; each project has one in-flight call.
     if settings.ai_real_scheduler_enabled and configured(settings):
         analysis = cycle(engine, settings, cursors)
         for name, value in analysis.items():
