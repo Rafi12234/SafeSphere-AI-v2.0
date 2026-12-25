@@ -12,7 +12,7 @@ export function PostProgressSummary({ progress, advanced }: { progress: PostProg
     <div className="ss-panel-enter flex flex-wrap items-center gap-x-5 gap-y-2 py-1" aria-label="Saved content summary">
       <div className="inline-flex items-center gap-2 text-sm">
         <MessageSquare className="size-4 text-muted-foreground" />
-        <span><strong className="tabular-nums">{progress.available_unique.toLocaleString()}</strong> comments ready</span>
+        <span><strong className="tabular-nums">{progress.available_unique.toLocaleString()}</strong> comments available</span>
       </div>
       {mediaComments > 0 && (
         <div className="inline-flex items-center gap-2 text-sm text-muted-foreground">
