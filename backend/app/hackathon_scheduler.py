@@ -41,8 +41,6 @@ def free_quota_ready(engine, settings):
     if getattr(settings, "ai_real_provider", None) != "gemini_free":
         return True
     with Session(engine) as db:
-        if cooldown(db):
-            return False
         return db.execute(text("""SELECT count(*)<:limit FROM ai_cost_reservations r JOIN ai_price_catalog p ON p.id=r.price_id
             JOIN model_registry m ON m.id=p.model_revision_id WHERE m.provider='gemini_free' AND r.submitted_at >=
             date_trunc('day',now() AT TIME ZONE 'America/Los_Angeles') AT TIME ZONE 'America/Los_Angeles'"""),
@@ -57,9 +55,14 @@ def cycle(engine, settings, cursors, *, page=run_page, worker=process_one, ready
     stages = allowed[offset:] + allowed[:offset]
     pools = ("history", "text") if allowed == ("text",) else ("history", "fresh", *stages, "fusion")
     for pool in pools:
+        project_available = True
+        if pool in STAGES and getattr(settings, "ai_real_provider", None) == "gemini_free":
+            from .gemini_project_scheduler import project_pool_status
+            project_available = project_pool_status(engine, settings)["available"] > 0
+        elif pool in STAGES:
+            project_available = ready(engine, settings.gemini_paid_min_interval_seconds)
         if pool in STAGES and (
-            not ready(engine, settings.gemini_paid_min_interval_seconds)
-            or not free_quota_ready(engine, settings)
+            not project_available or not free_quota_ready(engine, settings)
         ):
             counts["provider_hold"] = counts.get("provider_hold", 0) + 1
             continue
