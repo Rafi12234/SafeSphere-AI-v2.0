@@ -136,7 +136,7 @@ export function RealAnalysisPanel({
     void qc.invalidateQueries({ queryKey: ["analysis"] });
   }
 
-  const free = !!ready.data?.free_trial;
+  const free = !!(ready.data?.free_trial ?? info.data?.free_trial);
   const launch = useMutation({
     mutationFn: () => apiClient("/analysis/posts/" + postId + "/start", {
       method: "POST",
