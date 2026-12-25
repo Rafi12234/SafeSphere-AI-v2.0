@@ -43,7 +43,7 @@ def test_text_profile_is_explicit_and_has_no_media_or_mail(monkeypatch,tmp_path)
     assert real_run.enabled_stages(s)==("text",)
     with pytest.raises(ValueError,match="Media"):
         gemini_free_provider.run(object(),s,{"model":s.gemini_model,"input":[{},{"content":[]}]},
-            SimpleNamespace(provider="gemini_free",revision=s.gemini_expected_model_version))
+            SimpleNamespace(provider="gemini_free",revision=s.gemini_expected_model_version),uuid4())
     monkeypatch.setenv("HOME",str(tmp_path))
     store=PrivateStorage(s)
     raw=b"%PDF-1.7\nfixture"
