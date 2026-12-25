@@ -192,6 +192,7 @@ def test_free_trial_uses_saved_real_versions_not_meta_or_samples(monkeypatch):
     assert url.hostname in ("localhost","127.0.0.1") and url.username=="safesphere_ci"
     s=get_settings().model_copy(update={"safesphere_profile":"hackathon","ai_real_provider":"gemini_free",
         "gemini_free_real_content_enabled":True,"gemini_demo_enabled":False,"gemini_api_key":"A"*32+","+"B"*32,
+        "gemini_project_ids":"project-one,project-two",
         "gemini_model":"gemini-test","gemini_expected_model_version":"gemini-test-001",
         "ai_real_runs_enabled":True,"ai_real_scheduler_enabled":True,"ai_public_launch_enabled":True,
         "comment_ingestion_enabled":True,"meta_gateway_enabled":True,"outbox_dispatch_enabled":True,
