@@ -79,7 +79,7 @@ jobs:
       - name: Compile backend
         run: python -m compileall -q app
       - name: Test native Windows PDF and image/GIF/video/audio decoding
-        run: python -m pytest -q tests/test_report_pdf.py tests/test_ai_media_decode.py tests/test_hackathon_profile.py
+        run: python -m pytest -q tests/test_report_pdf.py tests/test_ai_media_decode.py tests/test_ai_media_signals.py tests/test_hackathon_profile.py
 
   frontend:
     runs-on: ubuntu-latest
