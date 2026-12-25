@@ -44,7 +44,7 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt
       - name: Install OCR and PDF test system dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-ben fonts-dejavu-core fonts-noto-core fontconfig poppler-utils
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-ben fonts-dejavu-core fonts-noto-core fontconfig libpango-1.0-0 libpangoft2-1.0-0 poppler-utils
       - name: Import authoritative existing PostgreSQL schema
         env:
           PGPASSWORD: ci-only-test-password
