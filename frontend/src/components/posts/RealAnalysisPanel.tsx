@@ -22,6 +22,7 @@ type Run = {
   free_trial?: boolean;
   free_hold?: string | null;
   worker_status?: "healthy" | "error" | "offline" | null;
+  gemini_projects?: { configured: number; available: number; busy: number; cooling_down: number; disabled: number; next_available_seconds: number | null } | null;
   status: string;
   can_manage: boolean;
   draft_reports?: {
@@ -176,7 +177,7 @@ export function RealAnalysisPanel({
         : activeStages.length
           ? "Active now: " + activeStages.map(stage => STAGE_LABEL[stage.stage]).join(", ") + "."
           : queuedStages.length
-            ? "AI tasks are queued. The sequential worker will process them one at a time."
+            ? free ? "AI tasks are queued. The scheduler will use the next available Gemini project." : "AI tasks are queued for processing."
             : run?.history_status === "pending" || run?.history_status === "running"
               ? "The scheduler is preparing the next saved-comment batch."
               : stages.length === 0 && info.data?.worker_status === "healthy"
@@ -275,6 +276,12 @@ export function RealAnalysisPanel({
                   </span>
                 </div>
               </>
+            )}
+
+            {free && info.data?.gemini_projects && (
+              <p className="text-xs text-muted-foreground" aria-live="polite">
+                Gemini projects: {info.data.gemini_projects.available}/{info.data.gemini_projects.configured} ready · {info.data.gemini_projects.busy} active · {info.data.gemini_projects.cooling_down} cooling down · {info.data.gemini_projects.disabled} unavailable
+              </p>
             )}
 
             {active && total === 0 && (
