@@ -64,7 +64,7 @@ def _windows_decoder_job(proc):
     kernel32=ctypes.WinDLL("kernel32",use_last_error=True)
     kernel32.CreateJobObjectW.argtypes=[ctypes.c_void_p,wintypes.LPCWSTR]
     kernel32.CreateJobObjectW.restype=wintypes.HANDLE
-    kernel32.SetInformationJobObject.argtypes=[wintypes.HANDLE,wintypes.INT,ctypes.c_void_p,wintypes.DWORD]
+    kernel32.SetInformationJobObject.argtypes=[wintypes.HANDLE,ctypes.c_int,ctypes.c_void_p,wintypes.DWORD]
     kernel32.SetInformationJobObject.restype=wintypes.BOOL
     kernel32.AssignProcessToJobObject.argtypes=[wintypes.HANDLE,wintypes.HANDLE]
     kernel32.AssignProcessToJobObject.restype=wintypes.BOOL
