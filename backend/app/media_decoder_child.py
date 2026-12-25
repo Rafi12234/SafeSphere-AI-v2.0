@@ -114,12 +114,13 @@ def video(root,mime):
     audio_state="absent"
     pcm=bytearray()
     with av.open(str(root/"input"),mode="r",options=options) as container:
-        streams=list(container.streams)
-        visual=[s for s in streams if s.type=="video"]
-        audio=[s for s in streams if s.type=="audio"]
-        if len(streams)>8 or len(visual)!=1 or len(audio)>1:
-            raise ValueError("unsupported stream layout")
-        v=visual[0]
+        # Select streams through FFmpeg's best-stream lookup instead of
+        # iterating the Python stream collection (which is fragile on Windows).
+        v=container.streams.best("video")
+        audio_stream=container.streams.best("audio")
+        if v is None:
+            raise ValueError("video stream unavailable")
+        audio=[audio_stream] if audio_stream is not None else []
         if v.codec_context.name not in {"h264","hevc","mpeg4","vp8","vp9","av1"}:
             raise ValueError("unsupported video codec")
         if not 0<int(v.codec_context.width)*int(v.codec_context.height)<=MAX_PIXELS:
