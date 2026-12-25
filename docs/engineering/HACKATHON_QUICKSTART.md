@@ -94,14 +94,15 @@ For a brand-new empty database, first import `database/SafeSphere_AI_Database_Sc
 
 ## 4. Start the backend and frontend
 
-From `backend`, with the virtual environment active:
+From `backend`, with the virtual environment active, run just one command:
 
 ```bash
-python -m app.hackathon --check
 python -m app.hackathon
 ```
 
-The preflight checks Facebook configuration, the selected Gemini route, Cloudinary configuration, the real worker gates, Gmail trial settings, PDF dependencies and database readiness. It does not make a live Facebook, Cloudinary, Gemini or SMTP request.
+That starts the API and one sequential scheduler inside the same backend process. The scheduler handles comment ingestion, outbox routing, Cloudinary media capture, Gemini text/image/GIF/video analysis, incident grouping, PDF drafting and PDF rendering in order. Do not start `app.ingestion_worker`, `app.outbox_dispatcher`, `app.media_worker`, `app.hackathon_scheduler`, `app.ai_incidents`, `app.hackathon_report_worker` or `app.a4_reports` separately.
+
+The optional read-only preflight is still available with `python -m app.hackathon --check`. You can also start the API directly with `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`; the same embedded scheduler starts automatically.
 
 From `frontend` in another terminal:
 
@@ -118,7 +119,7 @@ Open [http://localhost:3000](http://localhost:3000) and sign in as the workspace
 3. Open Posts. Select one small post and click **Fetch comments**. Wait until historical ingestion completes. The history job continues through available Graph pages; do not use the bounded update-window action if you want the full history.
 4. Wait for media capture to finish. In Saved comments, check that text and supported attachments display from private storage. Unsupported or expired files are shown as unavailable.
 5. Click **Start Analysis** for that post. The owner confirmation explicitly covers the already-stored comment text and media. This free trial snapshots saved versions; it does not fetch new comments during analysis and does not monitor future edits.
-6. Wait for the sequential workers to finish the text, image, GIF, video and fusion stages. Open **Cases** to review the incident candidates. If there are no supported candidates, the system does not invent a complaint.
+6. Wait for the single backend scheduler to finish the text, image, GIF, video and fusion stages. Open **Cases** to review the incident candidates. If there are no supported candidates, the system does not invent a complaint.
 7. Open the generated case/report. Preview the exact PDF and evidence. Use **Approve**, **Correct / request new version**, or **Reject**. For corrections, add reviewer feedback, prepare/edit the proposal, save it and confirm creation of a new draft PDF. The new draft must be reviewed again.
 8. For an approved latest report, open **Final approval, export and trial email**. Prepare the exact package, approve it with the SafeSphere password, then separately confirm sending to the displayed personal test address. Check the email inbox manually.
 
@@ -130,4 +131,4 @@ Open [http://localhost:3000](http://localhost:3000) and sign in as the workspace
 - AI assessments are preliminary moderation signals, not legal findings. A human must approve the report.
 - The final email is only a personal Gmail simulation. It contains the approved PDF, not a direct government submission or a bundle of all original media files.
 
-If the run stalls, inspect the status in Posts and the redacted worker output in the backend terminal. Do not rotate Gemini keys, delete task reservations or retry an ambiguous provider dispatch to force progress.
+If the run stalls, inspect the status in Posts and the scheduler messages in the backend terminal. Do not rotate Gemini keys, delete task reservations or retry an ambiguous provider dispatch to force progress.
