@@ -131,7 +131,17 @@ def decode(source,stream):
             job=None
         try:
             if proc.wait(timeout=65)!=0:
-                raise StorageError("Media decoder rejected input")
+                failure=root/"failure.json"
+                error_type="unknown"
+                if failure.is_file() and not failure.is_symlink() and failure.stat().st_size<=256:
+                    try:
+                        value=json.loads(failure.read_text(encoding="utf-8"))
+                        candidate=value.get("error_type")
+                        if isinstance(candidate,str) and candidate.isidentifier():
+                            error_type=candidate
+                    except (OSError,ValueError,TypeError):
+                        pass
+                raise StorageError(f"Media decoder rejected input ({error_type})")
         except subprocess.TimeoutExpired:
             if os.name=="nt":
                 _close_windows_job(job)
