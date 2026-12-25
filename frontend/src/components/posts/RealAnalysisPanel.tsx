@@ -178,7 +178,7 @@ export function RealAnalysisPanel({
           : queuedStages.length
             ? "AI tasks are queued. The sequential worker will process them one at a time."
             : run?.history_status === "pending" || run?.history_status === "running"
-              ? "The scheduler is preparing the first saved-comment batch."
+              ? "The scheduler is preparing the next saved-comment batch."
               : stages.length === 0 && info.data?.worker_status === "healthy"
                 ? "The local scheduler is online; waiting for the first AI stage tasks."
                 : stages.length === 0
