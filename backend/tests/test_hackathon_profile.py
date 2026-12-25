@@ -29,11 +29,12 @@ def test_hackathon_minimal_credentials_and_stale_flags():
 def _multimodal_settings(*,decoder=True):
     return apply_profile(Settings(_env_file=None,database_url="postgresql+psycopg://fixture",jwt_secret="x"*32,
         safesphere_profile="hackathon",ai_real_provider="gemini_free",gemini_free_real_content_enabled=True,
-        gemini_api_key="A"*32,ai_a2_decoder_isolation_approved=decoder))
+        gemini_api_key="A"*32,ai_a2_decoder_isolation_approved=decoder,
+        smtp_email="demo.sender@gmail.com",smtp_app_password="A"*16,cybercrime_email="test.receiver@gmail.com"))
 
 
 def test_hackathon_preflight_rejects_incomplete_multimodal_workers(monkeypatch):
-    from app import hackathon,real_run
+    from app import hackathon
     s=_multimodal_settings(decoder=False)
     monkeypatch.setattr(hackathon,"get_settings",lambda:s)
     monkeypatch.setattr(hackathon,"require_facebook_setup",lambda settings:None)
