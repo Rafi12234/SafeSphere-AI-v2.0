@@ -137,8 +137,12 @@ def decode(source,stream):
                     try:
                         value=json.loads(failure.read_text(encoding="utf-8"))
                         candidate=value.get("error_type")
+                        location=value.get("function")
+                        line=value.get("line")
                         if isinstance(candidate,str) and candidate.isidentifier():
                             error_type=candidate
+                        if isinstance(location,str) and location.isidentifier() and type(line) is int and 0<line<1000:
+                            error_type=f"{error_type} at {location}:{line}"
                     except (OSError,ValueError,TypeError):
                         pass
                 raise StorageError(f"Media decoder rejected input ({error_type})")
