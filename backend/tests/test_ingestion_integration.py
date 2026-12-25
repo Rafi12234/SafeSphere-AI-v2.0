@@ -1203,3 +1203,62 @@ def test_ss011_pause_during_fetch_preserves_cursor(monkeypatch):
     assert not ingestion_worker.process_one_page(engine,settings,allow_analysis=True)
     assert control_run(engine,jid,"stop")
     client.close()
+
+
+def test_post_progress_reports_real_open_stage_and_worker_counts(monkeypatch):
+    """Live UI counters describe actual durable tasks, not an animated estimate."""
+    from cryptography.fernet import Fernet
+    from sqlalchemy import text
+    from sqlalchemy.orm import Session
+    from app import ingestion, ingestion_worker
+    from app.models import CommentIngestionJob, SocialPost
+    from app.progress_statistics import post_progress
+
+    settings=get_settings().model_copy(update={
+        "comment_ingestion_enabled":True,
+        "meta_gateway_enabled":True,
+        "ai_real_runs_enabled":True,
+        "facebook_token_encryption_key":Fernet.generate_key().decode(),
+    })
+    monkeypatch.setattr(ingestion,"get_settings",lambda:settings)
+    client,workspace=account()
+    connection_id,post_id=fixture_page(workspace,settings)
+    engine=get_engine()
+    with Session(engine) as db:
+        job=CommentIngestionJob(workspace_id=workspace,connection_id=connection_id,post_id=post_id,
+            execution_kind="analysis",sync_mode="history",status="pending")
+        db.add(job)
+        db.flush()
+        from app.run_state import register_synthetic_run
+        register_synthetic_run(db,job,configuration_key="b"*64,budget_approved=True)
+        db.execute(text("UPDATE analysis_runs SET profile='real' WHERE job_id=:j"),{"j":job.id})
+        db.commit()
+        job_id=job.id
+
+    monkeypatch.setattr(ingestion_worker,"fetch_comment_batch",lambda *args,**kwargs:{
+        "comments":[
+            {"id":"stage-text","message":"A harmless text comment"},
+            {"id":"stage-image","attachment":{"media_type":"image","provider_type":"photo"}},
+        ],
+        "next_cursor":None,
+    })
+    assert ingestion_worker.process_one_page(engine,settings,allow_analysis=True,real_only=True,
+        workspace_id=workspace,job_id=job_id)
+
+    with Session(engine) as db:
+        text_task=db.execute(text("""SELECT id FROM processing_tasks
+            WHERE batch_id IN (SELECT id FROM analysis_batches WHERE job_id=:j) AND pool='text'"""),
+            {"j":job_id}).scalar_one()
+        db.execute(text("""UPDATE processing_tasks SET status='running',lease_owner='test-worker',
+            lease_until=now()+interval '5 minutes' WHERE id=:id"""),{"id":text_task})
+        post=db.get(SocialPost,post_id)
+        progress=post_progress(db,workspace,connection_id,[post])[post_id]["analysis"]
+        stages={item["stage"]:item for item in progress["stages"]}
+        assert stages["text"]["total"]==1
+        assert stages["text"]["running"]==1
+        assert stages["text"]["processed"]==0
+        assert stages["image"]["total"]==1
+        assert stages["image"]["queued"]==1
+        assert stages["image"]["processed"]==0
+        db.rollback()
+    client.close()
