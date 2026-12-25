@@ -71,9 +71,12 @@ def main():
     try:
         try:lock.execute("BEGIN IMMEDIATE")
         except sqlite3.OperationalError:raise SystemExit("Another local scheduler is running") from None
+        from .ops import heartbeat
+        engine=get_engine()
         cursors={}
         while True:
-            counts=cycle(get_engine(),settings,cursors)
+            counts=cycle(engine,settings,cursors)
+            heartbeat(engine,settings,"hackathon_scheduler",error=bool(counts.get("error")))
             if not any(counts.get(k,0) for k in ("fetched","routed","hydrated","completed","reused")):
                 time.sleep(2)
     finally:lock.close()
