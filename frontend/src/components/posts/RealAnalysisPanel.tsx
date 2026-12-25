@@ -1,94 +1,457 @@
 "use client";
+
 import { useState } from "react";
-import { useMutation,useQuery,useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, ChevronDown, ChevronUp, FileText, Loader2, Pause, Play, Square } from "lucide-react";
 import { apiClient } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
-import { type AnalysisProgress } from "./preparationAction";
-import { canLaunch,resultStatus } from "./realAnalysisState";
-
+import { analysisTotals, type AnalysisProgress } from "./preparationAction";
+import { canLaunch, resultStatus } from "./realAnalysisState";
 import { TextTrial } from "./TextTrial";
 
-type Ready={text_only?:boolean;free_trial?:boolean;ready:boolean;can_manage:boolean;monitor_available:boolean;message:string|null};
-type Run={free_trial?:boolean;free_hold?:string|null;status:string;can_manage:boolean;draft_reports?:{state:string;queued:number;ready:number;failed:number;skipped:number;cases:{case_id:string;status:string}[]}|null;budget:{cap_usd:string;reserved_usd:string;spent_usd:string}|null};
-type Assessment={stage:string;outcome:string;reused:boolean;payload:{
-  primary_label:string;labels:string[];severity:string;explanation:string;coverage:string;requires_review:boolean;
-  escalation?:{status:string;primary:{primary_label:string;severity:string;explanation:string};stronger?:{primary_label:string;severity:string;explanation:string}};
-  evidence_spans?:{start:number;end:number;quote:string}[];
-  observations?:{frame_index:number;observation:string;visible_text:string}[];
-  media_manifest?:{coverage:string;timestamp_kind:string;asr_status:string;ocr_status?:string;ocr?:{frame_index:number;timestamp_ms:number|null;text:string}[];transcript?:{start_ms:number;end_ms:number;text:string}[];frames:{index:number;timestamp_ms:number|null}[]};
-}};
-export function RealAnalysisPanel({postId,run,preparing}:{postId:string;run?:AnalysisProgress|null;preparing:boolean}) {
-  const qc=useQueryClient();
-  const [cap,setCap]=useState("");
-  const [confirmed,setConfirmed]=useState(false);
-  const [monitor,setMonitor]=useState(false);
-  const [stop,setStop]=useState(false);
-  const active=run?.status==="active"||run?.status==="paused";
-  const ready=useQuery({queryKey:["analysis","ready",postId],queryFn:()=>apiClient<Ready>("/analysis/posts/"+postId+"/readiness"),retry:false,enabled:!active,refetchOnWindowFocus:true});
-  const info=useQuery({queryKey:["analysis","run",run?.job_id],queryFn:()=>apiClient<Run>("/analysis/runs/"+run?.job_id),enabled:!!run?.job_id,retry:false,refetchInterval:q=>active||q.state.data?.draft_reports?.state==="awaiting_analysis"||q.state.data?.draft_reports?.state==="preparing"||q.state.data?.draft_reports?.state==="rendering"?5000:false});
-  function invalidate(){
-    void qc.invalidateQueries({queryKey:["ingestion","selected-status"]});
-    void qc.invalidateQueries({queryKey:["analysis"]});
+type Ready = {
+  text_only?: boolean;
+  free_trial?: boolean;
+  ready: boolean;
+  can_manage: boolean;
+  monitor_available: boolean;
+  message: string | null;
+};
+
+type Run = {
+  free_trial?: boolean;
+  free_hold?: string | null;
+  status: string;
+  can_manage: boolean;
+  draft_reports?: {
+    state: string;
+    queued: number;
+    ready: number;
+    failed: number;
+    skipped: number;
+    cases: { case_id: string; status: string }[];
+  } | null;
+};
+
+type Assessment = {
+  stage: string;
+  outcome: string;
+  reused: boolean;
+  payload: {
+    primary_label: string;
+    labels: string[];
+    severity: string;
+    explanation: string;
+    coverage: string;
+    requires_review: boolean;
+    escalation?: {
+      status: string;
+      primary: { primary_label: string; severity: string; explanation: string };
+      stronger?: { primary_label: string; severity: string; explanation: string };
+    };
+    evidence_spans?: { start: number; end: number; quote: string }[];
+    observations?: { frame_index: number; observation: string; visible_text: string }[];
+    media_manifest?: {
+      coverage: string;
+      timestamp_kind: string;
+      asr_status: string;
+      ocr_status?: string;
+      ocr?: { frame_index: number; timestamp_ms: number | null; text: string }[];
+      transcript?: { start_ms: number; end_ms: number; text: string }[];
+      frames: { index: number; timestamp_ms: number | null }[];
+    };
+  };
+};
+
+export function RealAnalysisPanel({
+  postId,
+  run,
+  preparing,
+}: {
+  postId: string;
+  run?: AnalysisProgress | null;
+  preparing: boolean;
+}) {
+  const qc = useQueryClient();
+  const [cap, setCap] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [monitor, setMonitor] = useState(false);
+  const [showOptions, setShowOptions] = useState(false);
+  const [showControls, setShowControls] = useState(false);
+  const [confirmStop, setConfirmStop] = useState(false);
+
+  const active = run?.status === "active" || run?.status === "paused";
+  const ready = useQuery({
+    queryKey: ["analysis", "ready", postId],
+    queryFn: () => apiClient<Ready>("/analysis/posts/" + postId + "/readiness"),
+    retry: false,
+    enabled: !active,
+    refetchOnWindowFocus: true,
+  });
+  const info = useQuery({
+    queryKey: ["analysis", "run", run?.job_id],
+    queryFn: () => apiClient<Run>("/analysis/runs/" + run?.job_id),
+    enabled: !!run?.job_id,
+    retry: false,
+    refetchInterval: query => {
+      const reportState = query.state.data?.draft_reports?.state;
+      const reportsWorking = reportState === "awaiting_analysis" || reportState === "preparing" || reportState === "rendering";
+      return active || reportsWorking ? 5000 : false;
+    },
+  });
+
+  function invalidate() {
+    void qc.invalidateQueries({ queryKey: ["ingestion", "selected-status"] });
+    void qc.invalidateQueries({ queryKey: ["analysis"] });
   }
-  const free=!!ready.data?.free_trial;
-  const launch=useMutation({mutationFn:()=>apiClient("/analysis/posts/"+postId+"/start",{method:"POST",body:JSON.stringify({cap_usd:free?"0":cap,monitor:!free&&monitor&&!!ready.data?.monitor_available,free_content_confirmed:free&&confirmed})}),onSuccess:invalidate});
-  const control=useMutation({mutationFn:(action:"pause"|"resume"|"stop")=>apiClient("/analysis/runs/"+run?.job_id+"/control",{method:"POST",body:JSON.stringify({action})}),onSuccess:()=>{setStop(false);invalidate();}});
-  return <section className="space-y-2 border-t pt-2" aria-label="Real analysis">
-    {info.data?.free_trial&&<p className="text-xs">Scope: saved reviewed comment versions; no new Facebook fetch.</p>}
-    {info.data?.free_hold&&<p role="alert" className="text-xs text-destructive">{info.data.free_hold}</p>}
-    {run && info.data?.budget && <p className="text-xs">Run spend: ${info.data.budget.spent_usd} · Reserved: ${info.data.budget.reserved_usd} · Cap: ${info.data.budget.cap_usd} USD</p>}
-    {active && info.data?.can_manage && <div className="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" disabled={control.isPending||(!run?.budget_approved&&run?.status==="paused")} onClick={()=>control.mutate(run?.status==="paused"?"resume":"pause")}>{run?.status==="paused"?"Resume":"Pause"}</Button>
-      <Button size="sm" variant="outline" disabled={control.isPending} onClick={()=>setStop(v=>!v)}>Stop analysis / monitoring</Button>
-    </div>}
-    {active && stop && <div className="space-y-2 rounded border p-2">
-      <p className="text-xs">Stop future analysis and monitoring for this post? Already incurred provider costs remain payable. Saved results are retained under the retention policy.</p>
-      <Button size="sm" disabled={control.isPending} onClick={()=>control.mutate("stop")}>Confirm stop</Button>
-    </div>}
-    {active && !run?.budget_approved && <p role="note" className="text-xs text-muted-foreground">Budget blocked. A workspace operator must approve further spend.</p>}
-    {info.data?.draft_reports&&<div className="rounded border p-2 space-y-1 text-xs"><p className="font-medium">Automatic incident draft PDFs</p><p>{info.data.draft_reports.state.replaceAll("_"," ")} · {info.data.draft_reports.ready} ready · {info.data.draft_reports.failed} failed · {info.data.draft_reports.skipped} evidence items skipped</p><p>Drafts are grouped by incident and require human review. Downloading a PDF does not send it.</p><div className="flex gap-3"><a className="underline" href="/cases">View incidents</a><a className="underline" href="/reports">Open reports and download PDF</a></div></div>}
-    {!active && ready.data?.ready && ready.data.text_only && !preparing &&
-      <TextTrial key={postId} postId={postId} onStarted={invalidate} />}
-    {!active && ready.data?.ready && !ready.data.text_only && <form className="space-y-2" onSubmit={event=>{event.preventDefault();if(free?confirmed&&!preparing:canLaunch(true,active,preparing,cap))launch.mutate();}}>
-      {free?<label className="text-sm flex items-start gap-2"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>I reviewed the stored comment text and media on this controlled Page post; it contains no personal, confidential or sensitive information in the content itself. Analyze only these saved versions using unpaid Gemini. Commenter metadata stays local.</label>:<>
-      <label className="text-xs block">Maximum approved run cost (USD)
-        <input className="ml-2 rounded border bg-background px-2 py-1" inputMode="decimal" value={cap} onChange={e=>setCap(e.target.value)} placeholder="Enter cap" required/>
-      </label>
-      <label className="text-xs flex items-center gap-2"><input type="checkbox" checked={monitor&&!!ready.data.monitor_available} disabled={!ready.data.monitor_available} onChange={e=>setMonitor(e.target.checked)}/> Continue monitoring new/edited comments (within cap)</label>
-      <p className="text-xs text-muted-foreground">Actual provider usage plus eligible markup is charged. The cap is a spending limit, not a price quote. Coverage depends on available comments and media.</p></>}
-      <Button size="sm" disabled={launch.isPending||(free?!confirmed||preparing:!canLaunch(true,active,preparing,cap))}>{launch.isPending?"Starting...":"Start Analysis"}</Button>
-    </form>}
-    {!active && !ready.data?.ready && <p className="text-xs text-muted-foreground">{ready.isFetching?"Checking analysis readiness…":"Analysis requires an owner, a retention period in Settings, and an enabled provider. Saved comments remain available."}</p>}
-    {(launch.error||control.error||info.error||ready.error) && <p role="alert" className="text-xs text-destructive">{(launch.error||control.error||info.error||ready.error)?.message}</p>}
-  </section>;
+
+  const free = !!ready.data?.free_trial;
+  const launch = useMutation({
+    mutationFn: () => apiClient("/analysis/posts/" + postId + "/start", {
+      method: "POST",
+      body: JSON.stringify({
+        cap_usd: free ? "0" : cap,
+        monitor: !free && monitor && !!ready.data?.monitor_available,
+        free_content_confirmed: free && confirmed,
+      }),
+    }),
+    onSuccess: invalidate,
+  });
+  const control = useMutation({
+    mutationFn: (action: "pause" | "resume" | "stop") =>
+      apiClient("/analysis/runs/" + run?.job_id + "/control", {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      }),
+    onSuccess: () => {
+      setConfirmStop(false);
+      setShowControls(false);
+      invalidate();
+    },
+  });
+
+  const totals = run ? analysisTotals(run) : null;
+  const total = totals ? totals.successful + totals.waiting + totals.needsReview : 0;
+  const assessed = totals ? totals.successful + totals.needsReview : 0;
+  const percent = total > 0 ? Math.min(100, Math.round((assessed / total) * 100)) : null;
+  const statusLabel = run?.status === "paused"
+    ? "Analysis paused"
+    : run?.status === "completed"
+      ? "Analysis complete"
+      : run?.status === "stopped"
+        ? "Analysis stopped"
+        : info.data?.free_hold
+          ? "Action needed"
+          : "Analysis in progress";
+  const showRunCard = !!run && (active || run.status === "completed" || run.status === "stopped");
+  const reportsReady = info.data?.draft_reports?.ready ?? 0;
+
+  return (
+    <section className="space-y-3" aria-label="AI analysis">
+      {preparing && !active && (
+        <div className="ss-panel-enter rounded-xl border bg-card p-4 space-y-2" role="status" aria-live="polite">
+          <p className="text-sm font-semibold">Preparing your comments</p>
+          <p className="text-sm text-muted-foreground">Your saved comments will be ready for AI analysis shortly.</p>
+          <div className="ss-progress-track h-1.5 rounded-full bg-muted">
+            <div className="ss-progress-indeterminate h-full rounded-full bg-primary" />
+          </div>
+        </div>
+      )}
+
+      {showRunCard && (
+        <div className="ss-panel-enter rounded-xl border bg-card p-4 space-y-4">
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  {active ? (
+                    <span className="size-2 shrink-0 rounded-full bg-primary animate-pulse" />
+                  ) : run?.status === "completed" ? (
+                    <CheckCircle2 className="size-4 shrink-0 text-emerald-500" />
+                  ) : (
+                    <span className="size-2 shrink-0 rounded-full bg-muted-foreground" />
+                  )}
+                  <h4 className="text-sm font-semibold">{statusLabel}</h4>
+                </div>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {run?.status === "completed"
+                    ? "The saved comments have finished processing."
+                    : run?.status === "paused"
+                      ? "Processing is paused. Resume whenever you're ready."
+                      : run?.status === "stopped"
+                        ? "This analysis run has been stopped."
+                        : "Reviewing saved comments and their attached media."}
+                </p>
+              </div>
+              {percent !== null && (
+                <span className="shrink-0 text-sm font-semibold tabular-nums">{percent}%</span>
+              )}
+            </div>
+
+            <div className="ss-progress-track h-2 rounded-full bg-muted">
+              {percent !== null ? (
+                <div
+                  className="h-full rounded-full bg-primary transition-[width] duration-700 ease-out"
+                  style={{ width: percent + "%" }}
+                />
+              ) : active ? (
+                <div className="ss-progress-indeterminate h-full rounded-full bg-primary" />
+              ) : (
+                <div className="h-full rounded-full bg-muted-foreground/30" />
+              )}
+            </div>
+
+            {total > 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>{assessed.toLocaleString()} of {total.toLocaleString()} comments assessed</span>
+                <span>
+                  {totals?.needsReview
+                    ? totals.needsReview.toLocaleString() + " need human review"
+                    : totals?.waiting
+                      ? totals.waiting.toLocaleString() + " remaining"
+                      : "All available comments assessed"}
+                </span>
+              </div>
+            ) : active ? (
+              <p className="text-xs text-muted-foreground">Preparing the analysis queue…</p>
+            ) : null}
+          </div>
+
+          {info.data?.free_hold && (
+            <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {info.data.free_hold}
+            </p>
+          )}
+
+          {reportsReady > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/40 p-3">
+              <div className="flex items-center gap-2 text-sm">
+                <FileText className="size-4 text-primary" />
+                <span>{reportsReady} incident {reportsReady === 1 ? "report" : "reports"} ready</span>
+              </div>
+              <a href="/reports" className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+                Open reports
+              </a>
+            </div>
+          )}
+
+          {active && info.data?.can_manage && (
+            <div className="border-t pt-3">
+              <button
+                type="button"
+                className="flex w-full items-center justify-between text-sm text-muted-foreground transition-colors hover:text-foreground"
+                aria-expanded={showControls}
+                onClick={() => setShowControls(value => !value)}
+              >
+                <span>Manage analysis</span>
+                {showControls ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+              </button>
+
+              {showControls && (
+                <div className="ss-panel-enter mt-3 space-y-3">
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={control.isPending || (run?.status === "paused" && !run.budget_approved)}
+                      onClick={() => control.mutate(run?.status === "paused" ? "resume" : "pause")}
+                    >
+                      {control.isPending ? <Loader2 className="mr-2 size-3.5 animate-spin" /> :
+                        run?.status === "paused" ? <Play className="mr-2 size-3.5" /> : <Pause className="mr-2 size-3.5" />}
+                      {run?.status === "paused" ? "Resume" : "Pause"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={control.isPending}
+                      onClick={() => setConfirmStop(value => !value)}
+                    >
+                      <Square className="mr-2 size-3.5" />
+                      Stop analysis
+                    </Button>
+                  </div>
+                  {confirmStop && (
+                    <div className="rounded-lg border p-3 space-y-2">
+                      <p className="text-sm">Stop processing new comments? Existing results will be kept.</p>
+                      <div className="flex gap-2">
+                        <Button size="sm" disabled={control.isPending} onClick={() => control.mutate("stop")}>
+                          {control.isPending ? "Stopping…" : "Confirm stop"}
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setConfirmStop(false)}>Cancel</Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {!active && !preparing && ready.data?.ready && ready.data.text_only && (
+        <TextTrial key={postId} postId={postId} onStarted={invalidate} />
+      )}
+
+      {!active && !preparing && ready.data?.ready && !ready.data.text_only && (
+        <form
+          className="ss-panel-enter rounded-xl border bg-card p-4 space-y-3"
+          onSubmit={event => {
+            event.preventDefault();
+            if (free ? confirmed : canLaunch(true, active, preparing, cap)) launch.mutate();
+          }}
+        >
+          <div>
+            <h4 className="text-sm font-semibold">Start AI analysis</h4>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Analyze the comments and media already saved for this post.
+            </p>
+          </div>
+
+          {free ? (
+            <div className="space-y-2">
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={confirmed}
+                  onChange={event => setConfirmed(event.target.checked)}
+                />
+                <span>I reviewed the saved content and confirm it contains no personal, confidential or sensitive information.</span>
+              </label>
+              <p className="text-xs text-muted-foreground">
+                Unpaid Gemini may use submitted content to improve Google products. Commenter details stay local.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <label className="block text-sm">
+                Spending limit (USD)
+                <input
+                  className="mt-1.5 block w-full max-w-xs rounded-lg border bg-background px-3 py-2 text-sm"
+                  inputMode="decimal"
+                  value={cap}
+                  onChange={event => setCap(event.target.value)}
+                  placeholder="Enter maximum amount"
+                  required
+                />
+              </label>
+              {ready.data.monitor_available && (
+                <div>
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline underline-offset-4"
+                    onClick={() => setShowOptions(value => !value)}
+                    aria-expanded={showOptions}
+                  >
+                    {showOptions ? "Hide optional settings" : "Optional settings"}
+                  </button>
+                  {showOptions && (
+                    <label className="mt-2 flex items-start gap-2 text-sm">
+                      <input type="checkbox" className="mt-1" checked={monitor} onChange={event => setMonitor(event.target.checked)} />
+                      <span>Keep checking for new or edited comments while this run is active.</span>
+                    </label>
+                  )}
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">Analysis stops when the spending limit is reached.</p>
+            </div>
+          )}
+
+          <Button
+            size="sm"
+            disabled={launch.isPending || (free ? !confirmed : !canLaunch(true, active, preparing, cap))}
+          >
+            {launch.isPending ? <><Loader2 className="mr-2 size-4 animate-spin" />Starting…</> : "Start analysis"}
+          </Button>
+        </form>
+      )}
+
+      {!active && !preparing && ready.data && !ready.data.ready && (
+        <p className="rounded-lg bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+          {ready.data.message || "Analysis is not ready yet. Check the AI provider and workspace settings."}
+        </p>
+      )}
+
+      {(launch.error || control.error || info.error || ready.error) && (
+        <p role="alert" className="text-sm text-destructive">
+          {(launch.error || control.error || info.error || ready.error)?.message}
+        </p>
+      )}
+    </section>
+  );
 }
-export function CommentAssessment({jobId,commentId,version}:{jobId:string;commentId:string;version:number}){
-  const [open,setOpen]=useState(false);
-  const result=useQuery({queryKey:["analysis","comment",jobId,commentId,version],queryFn:()=>apiClient<{content_version:number;outcome:string;results:Assessment[]}>("/analysis/runs/"+jobId+"/comments/"+commentId),enabled:open,retry:false,gcTime:0,refetchInterval:open?5000:false});
-  const current=result.data?.content_version===version?result.data:null;
-  return <div className="mt-2 space-y-2">
-    <Button size="sm" variant="outline" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?"Hide assessment":"View analysis result"}</Button>
-    {open && <>
-      {result.isFetching&&!current && <p className="text-xs">Checking current assessment…</p>}
-      {result.error && <p role="alert" className="text-xs text-destructive">{result.error.message}</p>}
-      {current && <div className="space-y-2">
-        <p className="text-xs font-medium">{resultStatus(current.outcome,current.results.length)}</p>
-        {current.results.map(item=><div key={item.stage} className="rounded border p-2 text-xs space-y-1">
-          <p className="font-medium">{item.stage} · {item.payload.primary_label.replaceAll("_"," ")} · {item.payload.severity}{item.reused?" · reused":""}</p>
-          <p>{item.payload.explanation}</p>
-          {item.payload.escalation&&<div className="border-l pl-2 space-y-1"><p>Stronger-model review: {item.payload.escalation.status.replaceAll("_"," ")}</p><p>Initial: {item.payload.escalation.primary.primary_label} · {item.payload.escalation.primary.severity} — {item.payload.escalation.primary.explanation}</p>{item.payload.escalation.stronger&&<p>Independent second assessment: {item.payload.escalation.stronger.primary_label} · {item.payload.escalation.stronger.severity} — {item.payload.escalation.stronger.explanation}</p>}</div>}
-          <p>{item.payload.coverage} coverage{item.payload.requires_review?" · human review required":""}</p>
-          {item.payload.evidence_spans?.map(span=><p key={span.start} className="border-l pl-2 whitespace-pre-wrap">{span.quote}</p>)}
-          {item.payload.observations?.map(obs=><p key={obs.frame_index}>Frame {obs.frame_index}: {obs.observation}{obs.visible_text?" · Model-read text (unverified): "+obs.visible_text:""}</p>)}
-          {item.payload.media_manifest && <div className="space-y-1">
-            <p>Media: {item.payload.media_manifest.timestamp_kind.replaceAll("_"," ")} · Audio transcription: {item.payload.media_manifest.asr_status.replaceAll("_"," ")}</p>
-            {item.payload.media_manifest.ocr_status && <p>Independent OCR: {item.payload.media_manifest.ocr_status}</p>}
-            {item.payload.media_manifest.ocr?.filter(o=>o.text).map(o=><p key={o.frame_index}>Frame {o.frame_index} · Unverified OCR: {o.text}</p>)}
-            {item.payload.media_manifest.transcript?.map((o,i)=><p key={i}>{(o.start_ms/1000).toFixed(1)}–{(o.end_ms/1000).toFixed(1)}s · Unverified speech: {o.text}</p>)}
-          </div>}
-        </div>)}
-        <p className="text-muted-foreground text-xs">Preliminary assessment, not a legal determination.</p>
-      </div>}
-    </>}
-  </div>;
+
+export function CommentAssessment({ jobId, commentId, version }: { jobId: string; commentId: string; version: number }) {
+  const [open, setOpen] = useState(false);
+  const result = useQuery({
+    queryKey: ["analysis", "comment", jobId, commentId, version],
+    queryFn: () => apiClient<{ content_version: number; outcome: string; results: Assessment[] }>(
+      "/analysis/runs/" + jobId + "/comments/" + commentId
+    ),
+    enabled: open,
+    retry: false,
+    gcTime: 0,
+    refetchInterval: open ? 5000 : false,
+  });
+  const current = result.data?.content_version === version ? result.data : null;
+
+  return (
+    <div className="mt-2 space-y-2">
+      <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+        {open ? "Hide assessment" : "View analysis result"}
+      </Button>
+      {open && (
+        <div className="ss-panel-enter space-y-2">
+          {result.isFetching && !current && <p className="text-xs text-muted-foreground">Loading assessment…</p>}
+          {result.error && <p role="alert" className="text-xs text-destructive">{result.error.message}</p>}
+          {current && (
+            <div className="space-y-2">
+              <p className="text-xs font-medium">{resultStatus(current.outcome, current.results.length)}</p>
+              {current.results.map(item => (
+                <div key={item.stage} className="rounded-lg border p-3 text-xs space-y-2">
+                  <p className="font-medium">
+                    {item.stage} · {item.payload.primary_label.replaceAll("_", " ")} · {item.payload.severity}
+                    {item.reused ? " · reused" : ""}
+                  </p>
+                  <p>{item.payload.explanation}</p>
+                  {item.payload.escalation && (
+                    <div className="border-l pl-2 space-y-1">
+                      <p>Stronger-model review: {item.payload.escalation.status.replaceAll("_", " ")}</p>
+                      <p>Initial: {item.payload.escalation.primary.primary_label} · {item.payload.escalation.primary.severity} — {item.payload.escalation.primary.explanation}</p>
+                      {item.payload.escalation.stronger && (
+                        <p>Independent second assessment: {item.payload.escalation.stronger.primary_label} · {item.payload.escalation.stronger.severity} — {item.payload.escalation.stronger.explanation}</p>
+                      )}
+                    </div>
+                  )}
+                  <p>{item.payload.coverage} coverage{item.payload.requires_review ? " · human review required" : ""}</p>
+                  {item.payload.evidence_spans?.map(span => (
+                    <p key={span.start} className="border-l pl-2 whitespace-pre-wrap">{span.quote}</p>
+                  ))}
+                  {item.payload.observations?.map(observation => (
+                    <p key={observation.frame_index}>
+                      Frame {observation.frame_index}: {observation.observation}
+                      {observation.visible_text ? " · Model-read text (unverified): " + observation.visible_text : ""}
+                    </p>
+                  ))}
+                  {item.payload.media_manifest && (
+                    <div className="space-y-1">
+                      <p>Media: {item.payload.media_manifest.timestamp_kind.replaceAll("_", " ")} · Audio transcription: {item.payload.media_manifest.asr_status.replaceAll("_", " ")}</p>
+                      {item.payload.media_manifest.ocr_status && <p>Independent OCR: {item.payload.media_manifest.ocr_status}</p>}
+                      {item.payload.media_manifest.ocr?.filter(value => value.text).map(value => (
+                        <p key={value.frame_index}>Frame {value.frame_index} · Unverified OCR: {value.text}</p>
+                      ))}
+                      {item.payload.media_manifest.transcript?.map((value, index) => (
+                        <p key={index}>{(value.start_ms / 1000).toFixed(1)}–{(value.end_ms / 1000).toFixed(1)}s · Unverified speech: {value.text}</p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+              <p className="text-xs text-muted-foreground">Preliminary assessment, not a legal determination.</p>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
