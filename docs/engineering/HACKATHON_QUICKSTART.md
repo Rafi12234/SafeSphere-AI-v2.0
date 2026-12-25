@@ -17,7 +17,7 @@ The email is a simulation, not an official cybercrime submission. The current em
 
 - Use Linux or WSL2. The isolated media decoder runs only on Linux.
 - Use a controlled Page and inspect the stored comments/media before sending anything to Gemini. The unpaid Gemini route must not receive personal, confidential or sensitive material. Automated email/phone/URL checks are incomplete and are not a privacy guarantee. Review Google's [Gemini API terms](https://ai.google.dev/gemini-api/terms) and your Meta/Page permissions.
-- For an unpaid project, the local default is 20 Gemini requests per Pacific day with at least 12 seconds between starts. The actual Google project quota may be lower. A request can be needed for each comment stage and additional media stages. For tomorrow, demonstrate with one small post and a manageable number of comments; a post with thousands of comments will not finish its full AI analysis within this trial quota.
+- For the unpaid trial, the local default is a global cap of 20 Gemini requests per Pacific day across all configured projects. The scheduler uses a separate pacing/cooldown record for each verified Google project (default minimum interval: 4 seconds per project). The actual quota shown in each project may be lower. A request can be needed for each comment stage and additional media stages. For tomorrow, demonstrate with one small post and a manageable number of comments; a post with thousands of comments will not finish its full AI analysis within this trial quota.
 - Historical retrieval is paginated until Facebook reports no more comments. Media capture is asynchronous. Expired, unsupported or inaccessible source files are marked unavailable rather than fabricated.
 - Images and GIFs are processed through retained frames. Video is analyzed from sampled frames and is explicitly partial; this setup does not claim full continuous video or audio coverage.
 - Each incident PDF is bounded to a small evidence set. Larger candidate groups are split across drafts. A post can therefore produce multiple case/report PDFs.
@@ -56,7 +56,7 @@ Copy `backend/.env.example` to `backend/.env`. Fill in:
 - Your dedicated Neon PostgreSQL URL and a random `JWT_SECRET` of at least 32 characters.
 - The existing Facebook App ID, App Secret, Login Configuration ID and token-encryption key. Set the Meta redirect URI to `http://localhost:3000/api/facebook/callback`.
 - Cloudinary cloud name, API key and API secret. The hackathon profile selects private Cloudinary storage automatically.
-- One Gemini API key from one eligible unbilled project.
+- Comma-separated Gemini API keys and the matching Google project IDs in the same order. Each project ID must be distinct and must actually own the corresponding API key.
 - A Gmail sender address and Gmail App Password. Set `CYBERCRIME_EMAIL` to your personal Gmail test inbox. Use a 16-character Gmail App Password, not your normal Gmail password. Do not commit your real `.env`.
 
 For the full multimodal stored-content trial, set these values only after reviewing the terms, permissions and decoder environment:
@@ -71,7 +71,7 @@ GEMINI_EXPECTED_MODEL_VERSION=gemini-3.5-flash-lite
 AI_A2_DECODER_ISOLATION_APPROVED=true
 ```
 
-Use the exact model ID available to your project. `GEMINI_EXPECTED_MODEL_VERSION` must match the exact `modelVersion` returned by a successful Gemini request; change it if the provider returns a different version. Keep the request/day cap at or below the actual quota shown for your project. The free provider uses the first key only and does not rotate keys to bypass quota.
+Use the exact model ID available to your project. `GEMINI_EXPECTED_MODEL_VERSION` must match the exact `modelVersion` returned by a successful Gemini request; change it if the provider returns a different version. Keep the request/day cap at or below the actual quota shown for your project. The local scheduler assigns separate queued tasks to the least-recently-used available project. It never retries a rate-limited task immediately on another project's key to evade that project's quota. The dashboard shows how many configured projects are ready, active, cooling down or unavailable.
 
 The text-only mode is not this demo: it disables media capture and email. Do not set `GEMINI_FREE_TEXT_ONLY=true`.
 
