@@ -229,6 +229,8 @@ if __name__=="__main__":
             (Path.cwd()/"failure.json").write_text(
                 json.dumps({"error_type":type(exc).__name__,
                     "function":tb.tb_frame.f_code.co_name if tb else "unknown",
+                    "module":tb.tb_frame.f_globals.get("__name__","unknown") if tb else "unknown",
+                    "file":Path(tb.tb_frame.f_code.co_filename).name if tb else "unknown",
                     "line":tb.tb_lineno if tb else 0},separators=(",",":")),encoding="utf-8")
         except Exception:
             pass
