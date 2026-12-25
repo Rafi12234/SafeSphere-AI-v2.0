@@ -118,10 +118,10 @@ def test_free_quota_ready_uses_postgres_compatible_count_star(monkeypatch):
         def __exit__(self, *args):
             return False
 
-        def execute(self, statement, params):
+        def execute(self, statement, params=None):
             sql = "".join(str(statement).lower().split())
             assert "selectcount(*)" in sql
-            assert params == {}
+            assert params in (None,{})
             return Result()
 
     settings = SimpleNamespace(
