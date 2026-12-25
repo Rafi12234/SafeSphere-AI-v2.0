@@ -51,7 +51,11 @@ def expected_workers(s):
     for flag,worker in ((s.comment_ingestion_enabled,"ingestion"),(s.media_storage_enabled,"media"),(s.ai_incidents_enabled,"a3"),
         (s.ai_reports_enabled,"a4"),(s.ai_copilot_enabled,"a5"),(s.telegram_enabled,"telegram")):
         if flag:result.add(worker)
-    if s.ai_real_scheduler_enabled:result.update(x for x in WORKERS if x.startswith("scheduler_"))
+    if s.ai_real_scheduler_enabled:
+        if getattr(s,"safesphere_profile",None)=="hackathon" and s.ai_real_provider in ("gemini_paid","gemini_free"):
+            result.add("hackathon_scheduler")
+        else:
+            result.update(x for x in WORKERS if x.startswith("scheduler_"))
     return result
 def sample(db,settings):
     # Each probe capped and statement timeout; no tenant identifiers or content.
