@@ -9,6 +9,7 @@ import logging
 import sqlite3
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from sqlalchemy import text
@@ -37,53 +38,105 @@ def cooldown(db):
           AND status IN ('retry','dead')""")).scalar_one()
 
 
-def free_quota_ready(engine, settings):
+def free_quota_remaining(engine, settings):
     if getattr(settings, "ai_real_provider", None) != "gemini_free":
-        return True
+        return 2**31-1
     with Session(engine) as db:
-        return db.execute(text("""SELECT count(*)<:limit FROM ai_cost_reservations r JOIN ai_price_catalog p ON p.id=r.price_id
+        used=db.execute(text("""SELECT count(*) FROM ai_cost_reservations r JOIN ai_price_catalog p ON p.id=r.price_id
             JOIN model_registry m ON m.id=p.model_revision_id WHERE m.provider='gemini_free' AND r.submitted_at >=
-            date_trunc('day',now() AT TIME ZONE 'America/Los_Angeles') AT TIME ZONE 'America/Los_Angeles'"""),
-            {"limit": settings.gemini_free_max_requests_per_day}).scalar_one()
+            date_trunc('day',now() AT TIME ZONE 'America/Los_Angeles') AT TIME ZONE 'America/Los_Angeles'""")).scalar_one()
+    return max(0,settings.gemini_free_max_requests_per_day-int(used))
+
+
+def free_quota_ready(engine, settings):
+    return free_quota_remaining(engine, settings) > 0
+
+
+def _run_pool(engine,settings,cursors,pool,page,worker,counts):
+    rows=page(engine,cursors.get(pool),limit=1)
+    if not rows:
+        cursors[pool]=None
+        return
+    workspace,job=rows[0]
+    cursors[pool]=job
+    try:
+        result=worker(engine,settings,workspace,job,pool)
+    except Exception:
+        LOG.exception("Analysis pool %s failed; it will be retried",pool)
+        result="error"
+    counts[result]=counts.get(result,0)+1
+    return result
 
 
 def cycle(engine, settings, cursors, *, page=run_page, worker=process_one, ready=provider_ready):
-    """Advance active analysis runs in a deterministic, single-request order."""
-    counts = {}
-    offset = cursors.get("_stage_offset", 0)
-    allowed = enabled_stages(settings)
-    stages = allowed[offset:] + allowed[:offset]
-    pools = ("history", "text") if allowed == ("text",) else ("history", "fresh", *stages, "fusion")
+    """Advance durable queues; free Gemini stages fan out only across free project slots."""
+    counts={}
+    offset=cursors.get("_stage_offset",0)
+    allowed=enabled_stages(settings)
+    stages=allowed[offset:]+allowed[:offset]
+
+    # History and fresh-event routing must finish before their AI stage tasks are selected.
+    if getattr(settings,"ai_real_provider",None)=="gemini_free" and len(allowed)>1:
+        for pool in ("history","fresh"):
+            _run_pool(engine,settings,cursors,pool,page,worker,counts)
+        from .gemini_project_scheduler import project_pool_status
+        try:
+            pool_state=project_pool_status(engine,settings)
+        except ValueError:
+            LOG.error("Gemini project keyring configuration is invalid; analysis remains queued")
+            pool_state={"available":0}
+        remaining=free_quota_remaining(engine,settings)
+        dispatch_limit=min(
+            max(1,settings.gemini_free_max_concurrent_projects),
+            pool_state["available"],remaining,len(stages))
+        stage_jobs=[]
+        for pool in stages:
+            if len(stage_jobs)>=dispatch_limit:
+                break
+            rows=page(engine,cursors.get(pool),limit=1)
+            if not rows:
+                cursors[pool]=None
+                continue
+            workspace,job=rows[0]
+            cursors[pool]=job
+            stage_jobs.append((pool,workspace,job))
+        if stage_jobs:
+            # PostgreSQL project-row locks ensure concurrent calls receive different
+            # projects. A project has at most one in-flight provider request.
+            with ThreadPoolExecutor(max_workers=len(stage_jobs),thread_name_prefix="safesphere-gemini") as executor:
+                futures={executor.submit(worker,engine,settings,w,j,pool):pool
+                         for pool,w,j in stage_jobs}
+                for future in as_completed(futures):
+                    pool=futures[future]
+                    try:
+                        result=future.result()
+                    except Exception:
+                        LOG.exception("Gemini analysis stage %s failed; it will be retried",pool)
+                        result="error"
+                    counts[result]=counts.get(result,0)+1
+                    if result not in ("idle","blocked","disabled"):
+                        cursors["_stage_offset"]=(allowed.index(pool)+1)%len(allowed)
+        _run_pool(engine,settings,cursors,"fusion",page,worker,counts)
+        return counts
+
+    pools=("history","text") if allowed==("text",) else ("history","fresh",*stages,"fusion")
     for pool in pools:
-        project_available = True
-        if pool in STAGES and getattr(settings, "ai_real_provider", None) == "gemini_free":
+        project_available=True
+        if pool in STAGES and getattr(settings,"ai_real_provider",None)=="gemini_free":
             from .gemini_project_scheduler import project_pool_status
             try:
-                project_available = project_pool_status(engine, settings)["available"] > 0
+                project_available=project_pool_status(engine,settings)["available"]>0
             except ValueError:
                 LOG.error("Gemini project keyring configuration is invalid; analysis remains queued")
-                project_available = False
+                project_available=False
         elif pool in STAGES:
-            project_available = ready(engine, settings.gemini_paid_min_interval_seconds)
-        if pool in STAGES and (
-            not project_available or not free_quota_ready(engine, settings)
-        ):
-            counts["provider_hold"] = counts.get("provider_hold", 0) + 1
+            project_available=ready(engine,settings.gemini_paid_min_interval_seconds)
+        if pool in STAGES and (not project_available or not free_quota_ready(engine,settings)):
+            counts["provider_hold"]=counts.get("provider_hold",0)+1
             continue
-        rows = page(engine, cursors.get(pool), limit=1)
-        if not rows:
-            cursors[pool] = None
-            continue
-        workspace, job = rows[0]
-        cursors[pool] = job
-        try:
-            result = worker(engine, settings, workspace, job, pool)
-        except Exception:
-            LOG.error("Sequential analysis step failed; it will be retried")
-            result = "error"
-        counts[result] = counts.get(result, 0) + 1
-        if pool in STAGES and result not in ("idle", "blocked", "disabled"):
-            cursors["_stage_offset"] = (allowed.index(pool) + 1) % len(allowed)
+        result=_run_pool(engine,settings,cursors,pool,page,worker,counts)
+        if pool in STAGES and result not in (None,"idle","blocked","disabled"):
+            cursors["_stage_offset"]=(allowed.index(pool)+1)%len(allowed)
     return counts
 
 
