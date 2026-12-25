@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+import threading
 import pytest
 from app import hackathon_scheduler
 from app.hackathon_scheduler import cycle
@@ -143,9 +144,21 @@ def test_free_scheduler_uses_available_project_slots_not_global_provider_cooldow
         lambda *a:{"available":2,"configured":2,"busy":0,"cooling_down":0,"disabled":0,"next_available_seconds":None})
     monkeypatch.setattr(hackathon_scheduler,"free_quota_remaining",lambda *a:2)
     order=[]
+    lock=threading.Lock()
+    barrier=threading.Barrier(2)
+    active=0
+    maximum=0
     def page(engine,after,limit):
         return [("workspace","job")] if after is None else []
     def worker(engine,settings,workspace,job,pool):
+        nonlocal active,maximum
+        if pool in STAGES:
+            with lock:
+                active+=1
+                maximum=max(maximum,active)
+            barrier.wait(timeout=3)
+            with lock:
+                active-=1
         order.append(pool)
         return "completed"
     counts=cycle(None,settings,{},page=page,worker=worker,
@@ -153,4 +166,5 @@ def test_free_scheduler_uses_available_project_slots_not_global_provider_cooldow
     assert order[:2]==["history","fresh"]
     assert order[-1]=="fusion"
     assert len([pool for pool in order if pool in STAGES])==2
+    assert maximum==2
     assert counts=={"completed":5}
