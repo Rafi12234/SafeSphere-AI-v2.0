@@ -57,7 +57,7 @@ def _font_paths():
     from pathlib import Path
     import os
     if os.name=="nt":
-        root=Path(os.environ.get("WINDIR",r"C:\\Windows"))/"Fonts"
+        root=Path(os.environ.get("WINDIR",r"C:/Windows"))/"Fonts"
         regular=root/"Nirmala.ttf"
         bold=root/"Nirmalab.ttf"
         if regular.is_file():
