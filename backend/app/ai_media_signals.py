@@ -50,7 +50,7 @@ def _run(args,root,timeout,memory_limit=768*1024*1024):
                     str(Path(system_root)/"System32"))),
                  "SystemRoot":system_root,"WINDIR":system_root,"TEMP":str(root),"TMP":str(root),
                  "HOME":str(root),"OMP_THREAD_LIMIT":"1"}
-            flags=0x00000004|0x08000000|0x00000200
+            flags=0x08000000|0x00000200
             proc=subprocess.Popen(command,cwd=root,env=env,stdin=subprocess.DEVNULL,
                 stdout=dst,stderr=subprocess.DEVNULL,creationflags=flags)
             from .ai_media_decode import _windows_decoder_job,_close_windows_job
