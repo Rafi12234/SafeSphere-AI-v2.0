@@ -54,7 +54,7 @@ def _run(args,root,timeout,memory_limit=768*1024*1024):
                 stdout=dst,stderr=subprocess.DEVNULL,creationflags=flags)
             from .ai_media_decode import _windows_decoder_job,_close_windows_job
             try:
-                job=_windows_decoder_job(proc,memory_limit=memory_limit,cpu_seconds=min(int(timeout),80))
+                job=_windows_decoder_job(proc,memory_limit=memory_limit,cpu_seconds=80)
             except Exception:
                 proc.kill();proc.wait()
                 raise ValueError("Windows local signal resource isolation unavailable") from None
