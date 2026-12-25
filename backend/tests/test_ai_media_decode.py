@@ -58,7 +58,7 @@ def _make_video(path):
     for index in range(24):
         pixels=np.zeros((64,64,3),dtype=np.uint8)
         pixels[:,:,2]=index*8
-        frame=av.VideoFrame.from_ndarray(pixels,format="rgb24")
+        frame=av.VideoFrame.from_ndarray(pixels,format="rgb24").reformat(width=64,height=64,format="yuv420p")
         frame.pts=index
         frame.time_base=Fraction(1,8)
         for packet in video.encode(frame):
