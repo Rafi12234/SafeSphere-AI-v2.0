@@ -86,6 +86,9 @@ function stageState(stage: AnalysisStageProgress) {
   if (stage.running > 0) return "Worker active";
   if (stage.retry > 0) return "Retry scheduled";
   if (stage.queued > 0) return "Queued";
+  if (stage.total > 0 && stage.unavailable === stage.total) return "Unavailable";
+  if (stage.total > 0 && stage.failed === stage.total) return "Failed";
+  if (stage.total > 0 && stage.partial > 0 && stage.processed === stage.total) return "Needs review";
   if (stage.total > 0 && stage.processed === stage.total) return "Finished";
   return "Waiting";
 }
@@ -303,7 +306,7 @@ export function RealAnalysisPanel({
                         <div className="min-w-0">
                           <p className="text-sm font-medium">{STAGE_LABEL[stage.stage]}</p>
                           <p className="text-xs text-muted-foreground">
-                            {stage.model ? providerLabel(stage.provider) + " · " + stage.model : providerLabel(stage.provider)}
+                            {stage.model ? (stage.provider ? providerLabel(stage.provider) + " · " + stage.model : stage.model) : providerLabel(stage.provider)}
                           </p>
                         </div>
                         <span className="shrink-0 text-xs font-medium tabular-nums">{stage.processed}/{stage.total}</span>
