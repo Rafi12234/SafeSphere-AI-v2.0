@@ -44,7 +44,7 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt
       - name: Install isolated decoder test system dependency
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg tesseract-ocr tesseract-ocr-eng tesseract-ocr-ben fonts-dejavu-core fonts-noto-core libpango-1.0-0 libpangoft2-1.0-0 poppler-utils
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg tesseract-ocr tesseract-ocr-eng tesseract-ocr-ben fonts-dejavu-core fonts-noto-core fontconfig poppler-utils
       - name: Import authoritative existing PostgreSQL schema
         env:
           PGPASSWORD: ci-only-test-password
@@ -59,6 +59,27 @@ jobs:
         run: python -m pytest -q
       - name: Disposable PostgreSQL backup and restore drill
         run: bash benchmarks/restore_ci.sh '${{ job.services.postgres.id }}'
+
+  windows-runtime:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - name: Install backend dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Compile backend
+        run: python -m compileall -q app
+      - name: Test native Windows PDF and image/GIF/video/audio decoding
+        run: python -m pytest -q tests/test_report_pdf.py tests/test_ai_media_decode.py tests/test_hackathon_profile.py
 
   frontend:
     runs-on: ubuntu-latest
