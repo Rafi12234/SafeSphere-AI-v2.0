@@ -250,7 +250,7 @@ def execute_claimed_text(engine,settings,task_id,owner,*,client_factory=None):
         if approval.provider==local_provider.PROVIDER:
             request_id,units,local_value=local_provider.run(settings,body,approval,reservation,client_factory=client_factory)
         elif approval.provider==gemini_free_provider.PROVIDER:
-            request_id,units,local_value=gemini_free_provider.run(settings,body,approval,client_factory=client_factory)
+            request_id,units,local_value=gemini_free_provider.run(engine,settings,body,approval,reservation,client_factory=client_factory)
         elif approval.provider==gemini_paid_provider.PROVIDER:
             request_id,units,local_value=gemini_paid_provider.run(settings,body,approval,client_factory=client_factory)
         else:
