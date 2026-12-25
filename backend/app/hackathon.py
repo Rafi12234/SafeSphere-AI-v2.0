@@ -33,6 +33,14 @@ def _check_real_workflow(settings):
         raise SystemExit("Hackathon reports, human review, revisions and trial delivery must all be enabled in the local profile")
 
 
+def _check_trial_email(settings):
+    if not settings.ai_real_scheduler_enabled or settings.gemini_free_text_only:
+        return
+    from .trial_mail import recipient
+    if not recipient(settings):
+        raise SystemExit("Set SMTP_EMAIL, a 16-character Gmail SMTP_APP_PASSWORD and CYBERCRIME_EMAIL for the personal trial inbox")
+
+
 def check():
     s=get_settings()
     if s.safesphere_profile!="hackathon":
@@ -56,6 +64,7 @@ def check():
             except StorageError:
                 raise SystemExit("Check Linux/WSL home directory permissions for ~/.safesphere-reports (0700)") from None
         _check_real_workflow(s)
+        _check_trial_email(s)
         _check_pdf_runtime(s)
         engine=get_engine()
         with engine.connect() as db:
