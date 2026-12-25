@@ -199,7 +199,7 @@ def execute_claimed_media(engine,settings,task_id,owner,*,client_factory=None,st
         if approval.provider==local_provider.PROVIDER:
             request_id,units,local_value=local_provider.run(settings,body,approval,rid,client_factory=client_factory)
         elif approval.provider==gemini_free_provider.PROVIDER:
-            request_id,units,local_value=gemini_free_provider.run(settings,body,approval,client_factory=client_factory)
+            request_id,units,local_value=gemini_free_provider.run(engine,settings,body,approval,rid,client_factory=client_factory)
         elif approval.provider==gemini_paid_provider.PROVIDER:
             request_id,units,local_value=gemini_paid_provider.run(settings,body,approval,client_factory=client_factory)
         else:
@@ -208,6 +208,8 @@ def execute_claimed_media(engine,settings,task_id,owner,*,client_factory=None,st
         event=settle_usage(engine,workspace,rid,provider_request_id=request_id,actual_units=units)
         if event is None:
             raise ValueError("Usage not confirmed")
+    except gemini_free_provider.Rejected as rejection:
+        return gemini_free_provider.record_rejection(engine,task_id,owner,rid,rejection)
     except Exception:
         mark_ambiguous(engine,workspace,rid)
         return "ambiguous"
