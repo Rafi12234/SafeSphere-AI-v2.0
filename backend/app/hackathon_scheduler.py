@@ -1,5 +1,5 @@
 """One local sequential scheduler. Advanced per-pool workers remain unchanged."""
-import time,logging,sqlite3
+import time,logging,sqlite3,threading
 from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -57,6 +57,13 @@ def cycle(engine,settings,cursors,*,page=run_page,worker=process_one,ready=provi
             cursors["_stage_offset"]=(allowed.index(pool)+1)%len(allowed)
     return counts
 
+def _heartbeat_loop(engine,settings):
+    from .ops import heartbeat
+    while True:
+        heartbeat(engine,settings,"hackathon_scheduler")
+        time.sleep(20)
+
+
 def main():
     from .config import get_settings
     from .db import get_engine
@@ -71,12 +78,11 @@ def main():
     try:
         try:lock.execute("BEGIN IMMEDIATE")
         except sqlite3.OperationalError:raise SystemExit("Another local scheduler is running") from None
-        from .ops import heartbeat
         engine=get_engine()
+        threading.Thread(target=_heartbeat_loop,args=(engine,settings),daemon=True).start()
         cursors={}
         while True:
             counts=cycle(engine,settings,cursors)
-            heartbeat(engine,settings,"hackathon_scheduler",error=bool(counts.get("error")))
             if not any(counts.get(k,0) for k in ("fetched","routed","hydrated","completed","reused")):
                 time.sleep(2)
     finally:lock.close()
