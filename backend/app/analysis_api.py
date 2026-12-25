@@ -121,7 +121,15 @@ def run_status(job_id:UUID,request:Request,db:SessionDep):
         progress=None
     from .hackathon_report_worker import status as report_status
     draft_reports=report_status(db,w,job_id) if get_settings().safesphere_profile=="hackathon" else None
+    settings=get_settings()
     free_trial=bool(db.execute(text("SELECT EXISTS(SELECT 1 FROM gemini_free_run_consents WHERE job_id=:j)"),{"j":job_id}).scalar_one())
+    worker_status=None
+    if settings.safesphere_profile=="hackathon" and settings.ai_real_scheduler_enabled:
+        worker_status=db.execute(text("""SELECT CASE
+            WHEN updated_at<=now()-interval '90 seconds' THEN 'offline'
+            ELSE state END
+            FROM ops_worker_heartbeats WHERE worker='hackathon_scheduler'
+            ORDER BY updated_at DESC LIMIT 1""")).scalar_one_or_none() or "offline"
     free_hold=None
     if free_trial:
         failure=db.execute(text("""SELECT t.last_error FROM processing_tasks t
@@ -139,6 +147,7 @@ def run_status(job_id:UUID,request:Request,db:SessionDep):
             JOIN model_registry m ON m.id=p.model_revision_id WHERE m.provider=\'gemini_free\' AND r.status=\'ambiguous\')""")).scalar_one():
             free_hold="Gemini rejected or did not confirm a request; inspect provider quota and reconcile before resuming"
     return {"job_id":str(job_id),"status":run["status"],"progress":progress,"free_trial":free_trial,"free_hold":free_hold,
+        "worker_status":worker_status,
         "budget":{k:str(v) for k,v in budget.items()} if budget else None,"can_manage":real_run._owner(db,w,actor),
         "draft_reports":draft_reports}
 
