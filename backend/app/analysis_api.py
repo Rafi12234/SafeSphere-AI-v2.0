@@ -136,24 +136,23 @@ def run_status(job_id:UUID,request:Request,db:SessionDep):
     if free_trial and run["status"]=="active":
         from .hackathon_scheduler import free_quota_ready
         from .gemini_project_scheduler import project_pool_status
-        if not free_quota_ready(get_engine(),settings):
+        try:
+            gemini_projects=project_pool_status(get_engine(),settings)
+        except ValueError:
+            free_hold="Gemini project keyring configuration is invalid. Check GEMINI_PROJECT_IDS."
+        if not free_hold and not free_quota_ready(get_engine(),settings):
             free_hold="The global daily Gemini request cap has been reached."
-        else:
-            try:
-                gemini_projects=project_pool_status(get_engine(),settings)
-                if gemini_projects["available"] == 0:
-                    if gemini_projects["busy"]:
-                        free_hold="All available Gemini projects are currently processing or reconciling a request."
-                    elif gemini_projects["cooling_down"]:
-                        seconds=gemini_projects["next_available_seconds"]
-                        free_hold=("All Gemini projects are respecting their own quota pacing or cooldown"
-                                   + (f". Next project slot in about {seconds} seconds." if seconds is not None else "."))
-                    elif gemini_projects["disabled"]:
-                        free_hold="All configured Gemini project keys are disabled. Check their API access and update the affected key."
-                    else:
-                        free_hold="No Gemini project slot is currently available."
-            except ValueError:
-                free_hold="Gemini project keyring configuration is invalid. Check GEMINI_PROJECT_IDS."
+        elif not free_hold and gemini_projects and gemini_projects["available"] == 0:
+            if gemini_projects["busy"]:
+                free_hold="All available Gemini projects are currently processing or reconciling a request."
+            elif gemini_projects["cooling_down"]:
+                seconds=gemini_projects["next_available_seconds"]
+                free_hold=("All Gemini projects are respecting their own quota pacing or cooldown"
+                           + (f". Next project slot in about {seconds} seconds." if seconds is not None else "."))
+            elif gemini_projects["disabled"]:
+                free_hold="All configured Gemini project keys are disabled. Check their API access and update the affected key."
+            else:
+                free_hold="No Gemini project slot is currently available."
     return {"job_id":str(job_id),"status":run["status"],"progress":progress,"free_trial":free_trial,"free_hold":free_hold,
         "worker_status":worker_status,"gemini_projects":gemini_projects,
         "budget":{k:str(v) for k,v in budget.items()} if budget else None,"can_manage":real_run._owner(db,w,actor),
