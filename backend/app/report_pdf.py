@@ -103,7 +103,7 @@ def check_font():
 
 
 def _paragraph_text(value):
-    return e(value).replace("\\r\\n","\\n").replace("\\n","<br/>")
+    return e(value).replace("\r\n","\n").replace("\\n","<br/>").replace("\n","<br/>")
 
 
 def render(manifest):
