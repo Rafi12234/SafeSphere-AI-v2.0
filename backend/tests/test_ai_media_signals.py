@@ -3,6 +3,7 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import sys
+import os
 from types import SimpleNamespace
 import pytest
 from app.ai_media_signals import extract,parse_transcript,verified_model,Signals
@@ -47,6 +48,8 @@ def test_model_checksum_fails_closed(tmp_path):
     settings.ai_asr_model_sha256=hashlib.sha256(b"weights").hexdigest()
     assert verified_model(settings)[0]==model
     model.write_bytes(b"edited!")
+    stat=model.stat()
+    os.utime(model,ns=(stat.st_atime_ns,stat.st_mtime_ns+1_000_000_000))
     with pytest.raises(ValueError):
         verified_model(settings)
 
