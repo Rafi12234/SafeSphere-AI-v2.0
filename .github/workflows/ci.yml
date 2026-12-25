@@ -76,6 +76,14 @@ jobs:
             backend/requirements-dev.txt
       - name: Install backend dependencies
         run: python -m pip install -r requirements-dev.txt
+      - name: Install a reproducible Bengali font for Windows PDF tests
+        shell: pwsh
+        run: |
+          $variable = Join-Path $env:RUNNER_TEMP "NotoSansBengali-variable.ttf"
+          $static = Join-Path $env:RUNNER_TEMP "NotoSansBengali-Regular.ttf"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansbengali/NotoSansBengali%5Bwdth%2Cwght%5D.ttf" -OutFile $variable
+          python -c "from fontTools.ttLib import TTFont; from fontTools.varLib.instancer import instantiateVariableFont; f=TTFont(r'$variable'); instantiateVariableFont(f, {'wght':400,'wdth':100}, inplace=True); f.save(r'$static')"
+          "SAFESPHERE_BENGALI_FONT=$static" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Compile backend
         run: python -m compileall -q app
       - name: Test native Windows PDF and image/GIF/video/audio decoding
