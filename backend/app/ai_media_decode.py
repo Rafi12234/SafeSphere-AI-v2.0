@@ -41,7 +41,7 @@ def _read(path,limit):
         raise StorageError("Invalid decoder output")
     return path.read_bytes()
 
-def _windows_decoder_job(proc):
+def _windows_decoder_job(proc,*,memory_limit=768*1024*1024,cpu_seconds=40):
     """Place the suspended decoder in a bounded Windows Job Object before it runs."""
     import ctypes
     from ctypes import wintypes
@@ -77,11 +77,11 @@ def _windows_decoder_job(proc):
     if not handle:
         raise OSError(ctypes.get_last_error(),"CreateJobObjectW failed")
     info=ExtendedLimit()
-    info.BasicLimitInformation.LimitFlags=0x00000002|0x00000008|0x00000100|0x00002000
-    info.BasicLimitInformation.PerProcessUserTimeLimit=40*10_000_000
+    info.BasicLimitInformation.LimitFlags=0x00000002|0x00000008|0x00000100|0x00000200|0x00002000
+    info.BasicLimitInformation.PerProcessUserTimeLimit=cpu_seconds*10_000_000
     info.BasicLimitInformation.ActiveProcessLimit=1
-    info.ProcessMemoryLimit=768*1024*1024
-    info.JobMemoryLimit=768*1024*1024
+    info.ProcessMemoryLimit=memory_limit
+    info.JobMemoryLimit=memory_limit
     try:
         if not kernel32.SetInformationJobObject(handle,9,ctypes.byref(info),ctypes.sizeof(info)):
             raise OSError(ctypes.get_last_error(),"SetInformationJobObject failed")
