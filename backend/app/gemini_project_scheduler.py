@@ -29,7 +29,8 @@ def _sync_projects(db, entries):
               cooldown_until=CASE
                 WHEN gemini_project_quota.key_fingerprint IS DISTINCT FROM EXCLUDED.key_fingerprint
                 THEN NULL ELSE gemini_project_quota.cooldown_until END,
-              key_fingerprint=EXCLUDED.key_fingerprint,updated_at=now()"""),
+              key_fingerprint=EXCLUDED.key_fingerprint,updated_at=now()
+            WHERE gemini_project_quota.key_fingerprint IS DISTINCT FROM EXCLUDED.key_fingerprint"""),
             {"project_id": project_id, "fingerprint": fingerprint})
 
 
