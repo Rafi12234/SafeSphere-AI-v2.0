@@ -56,9 +56,9 @@ def _run(args,root,timeout,memory_limit=768*1024*1024):
             from .ai_media_decode import _windows_decoder_job,_close_windows_job
             try:
                 job=_windows_decoder_job(proc,memory_limit=memory_limit,cpu_seconds=80)
-            except Exception:
+            except Exception as exc:
                 proc.kill();proc.wait()
-                raise ValueError("Windows local signal resource isolation unavailable") from None
+                raise ValueError(f"Windows local signal resource isolation unavailable: {type(exc).__name__}: {exc}") from exc
         else:
             env={"PATH":"/usr/bin:/bin","HOME":str(root),"LANG":"C.UTF-8","OMP_THREAD_LIMIT":"1"}
             proc=subprocess.Popen(command,cwd=root,env=env,stdin=subprocess.DEVNULL,
