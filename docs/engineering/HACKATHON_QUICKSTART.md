@@ -57,8 +57,7 @@ Copy `backend/.env.example` to `backend/.env`. Fill in:
 - The existing Facebook App ID, App Secret, Login Configuration ID and token-encryption key. Set the Meta redirect URI to `http://localhost:3000/api/facebook/callback`.
 - Cloudinary cloud name, API key and API secret. The hackathon profile selects private Cloudinary storage automatically.
 - One Gemini API key from one eligible unbilled project.
-- Optional Gmail sender address and Gmail App Password.
-- Set `CYBERCRIME_EMAIL` locally to `shajidulkabir12345@gmail.com` for the personal test inbox. Do not commit your real `.env`.
+- A Gmail sender address and Gmail App Password. Set `CYBERCRIME_EMAIL` to your personal Gmail test inbox. Use a 16-character Gmail App Password, not your normal Gmail password. Do not commit your real `.env`.
 
 For the full multimodal stored-content trial, set these values only after reviewing the terms, permissions and decoder environment:
 
@@ -102,7 +101,7 @@ python -m app.hackathon --check
 python -m app.hackathon
 ```
 
-The preflight checks Facebook configuration, the selected Gemini route, Cloudinary configuration, the real worker gates, PDF dependencies and database readiness. It does not make a live Facebook, Cloudinary, Gemini or SMTP request.
+The preflight checks Facebook configuration, the selected Gemini route, Cloudinary configuration, the real worker gates, Gmail trial settings, PDF dependencies and database readiness. It does not make a live Facebook, Cloudinary, Gemini or SMTP request.
 
 From `frontend` in another terminal:
 
@@ -120,7 +119,7 @@ Open [http://localhost:3000](http://localhost:3000) and sign in as the workspace
 4. Wait for media capture to finish. In Saved comments, check that text and supported attachments display from private storage. Unsupported or expired files are shown as unavailable.
 5. Click **Start Analysis** for that post. The owner confirmation explicitly covers the already-stored comment text and media. This free trial snapshots saved versions; it does not fetch new comments during analysis and does not monitor future edits.
 6. Wait for the sequential workers to finish the text, image, GIF, video and fusion stages. Open **Cases** to review the incident candidates. If there are no supported candidates, the system does not invent a complaint.
-7. Open the generated case/report. Preview the exact PDF and evidence. Use **Approve**, **Correct / request new version**, or **Reject**. Rejected reports cannot be sent. For corrections, add reviewer feedback, prepare/edit the proposal, save it and confirm creation of a new draft PDF. The new draft must be reviewed again.
+7. Open the generated case/report. Preview the exact PDF and evidence. Use **Approve**, **Correct / request new version**, or **Reject**. For corrections, add reviewer feedback, prepare/edit the proposal, save it and confirm creation of a new draft PDF. The new draft must be reviewed again.
 8. For an approved latest report, open **Final approval, export and trial email**. Prepare the exact package, approve it with the SafeSphere password, then separately confirm sending to the displayed personal test address. Check the email inbox manually.
 
 ## 6. What to say during the demonstration
