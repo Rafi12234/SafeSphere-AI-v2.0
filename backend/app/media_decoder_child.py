@@ -7,6 +7,8 @@ container with a read-only filesystem and a dedicated scratch directory.
 import json
 import math
 import os
+import io
+import wave
 from pathlib import Path
 try:
     import resource
