@@ -219,8 +219,13 @@ if __name__=="__main__":
         # Expose only the exception class for bounded diagnostics; never serialize
         # decoder messages, untrusted metadata, source paths or frame contents.
         try:
+            tb=exc.__traceback__
+            while tb is not None and tb.tb_next is not None:
+                tb=tb.tb_next
             (Path.cwd()/"failure.json").write_text(
-                json.dumps({"error_type":type(exc).__name__},separators=(",",":")),encoding="utf-8")
+                json.dumps({"error_type":type(exc).__name__,
+                    "function":tb.tb_frame.f_code.co_name if tb else "unknown",
+                    "line":tb.tb_lineno if tb else 0},separators=(",",":")),encoding="utf-8")
         except Exception:
             pass
         sys.exit(1)
