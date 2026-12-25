@@ -1,51 +1,134 @@
-# Minimal local hackathon profile
+# Tomorrow's SafeSphere hackathon demo
 
-## Text-only Facebook trial with unpaid Gemini
+This is the one local workflow for demonstrating a real Facebook Page, stored comments/media, Gemini analysis, incident PDFs, human review and a personal Gmail test email.
 
-Use a dedicated hackathon database, one local launcher and a controlled Page. Check [Google's terms](https://ai.google.dev/gemini-api/terms), your Page permissions and the applicable Meta data terms before enabling any transfer. Unpaid inputs may be reviewed or used for product improvement. Exclude personal, confidential or sensitive material, including identifying content in the text itself. If permission is unclear, keep the trial disabled. A Page connection and automated identifier screening cannot establish permission.
+## What this demo does
 
-1. Use Linux or WSL2 with Python 3.12, Node 22, PostgreSQL 16 with pgvector and the PDF dependencies. On Ubuntu install `fontconfig fonts-noto-core libpango-1.0-0 libpangoft2-1.0-0`. Keep your existing `backend/.env` private. Use a dedicated database URL, a JWT secret of at least 32 characters and the four existing Facebook variables in `backend/.env.example`. Configure the callback as `http://localhost:3000/api/facebook/callback`.
-2. For an existing database, back it up and rehearse the migration first. From `backend` in a virtual environment run `python -m pip install -r requirements.txt`, `python -m alembic current` and, on the reviewed trial database, `python -m alembic upgrade head`. Verify `0039_gemini_free_trial`. An empty database needs the baseline import and initial stamp first as documented in the repository setup. Never stamp over unknown state.
-3. Keep one unbilled project's key in `GEMINI_API_KEY`. Verify the free model and exact returned modelVersion for that project. Defaults are `gemini-3.5-flash-lite` for both. Override `GEMINI_MODEL` and `GEMINI_EXPECTED_MODEL_VERSION` together if needed. Only after verifying the project and permission, set these values once in `backend/.env`.
+1. Connect an authorized Facebook Page and display its posts.
+2. Fetch the selected post's full available comment history using Graph API pagination. Text and comment metadata are stored in Neon. Supported image, GIF and video files are captured separately and stored as private authenticated Cloudinary assets.
+3. After the owner reviews the stored content and confirms the trial, the local sequential scheduler analyzes saved text and retained media with Gemini.
+4. Incident candidates are grouped. The report worker creates private PDF drafts from current retained evidence.
+5. The owner reviews each draft and can approve, request corrections or reject it.
+6. Only an approved latest report can be packaged and emailed to the configured personal Gmail test inbox after a separate explicit confirmation.
+
+The email is a simulation, not an official cybercrime submission. The current email package attaches the approved PDF; original media stays private in Cloudinary and can be previewed in the app. The PDF records media hashes and assessment details, but does not embed the original video/GIF/image binaries.
+
+## Important limits before the demo
+
+- Use Linux or WSL2. The isolated media decoder runs only on Linux.
+- Use a controlled Page and inspect the stored comments/media before sending anything to Gemini. The unpaid Gemini route must not receive personal, confidential or sensitive material. Automated email/phone/URL checks are incomplete and are not a privacy guarantee. Review Google's [Gemini API terms](https://ai.google.dev/gemini-api/terms) and your Meta/Page permissions.
+- For an unpaid project, the local default is 20 Gemini requests per Pacific day with at least 12 seconds between starts. The actual Google project quota may be lower. A request can be needed for each comment stage and additional media stages. For tomorrow, demonstrate with one small post and a manageable number of comments; a post with thousands of comments will not finish its full AI analysis within this trial quota.
+- Historical retrieval is paginated until Facebook reports no more comments. Media capture is asynchronous. Expired, unsupported or inaccessible source files are marked unavailable rather than fabricated.
+- Images and GIFs are processed through retained frames. Video is analyzed from sampled frames and is explicitly partial; this setup does not claim full continuous video or audio coverage.
+- Each incident PDF is bounded to a small evidence set. Larger candidate groups are split across drafts. A post can therefore produce multiple case/report PDFs.
+- The current correction workflow records reviewer feedback and creates a new local PDF from the human-edited review note/action. It does not ask Gemini to rewrite factual findings. Original AI assessments remain separate from human corrections.
+- A successful email response means the Gmail SMTP server accepted the message; inbox delivery is not independently verified.
+
+## 1. Prepare the machine
+
+Use Python 3.12, Node 22, WSL2/Ubuntu, FFmpeg and the PDF runtime libraries:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ffmpeg fontconfig fonts-noto-core libpango-1.0-0 libpangoft2-1.0-0
+```
+
+Install Python dependencies from the repository:
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+In a separate terminal, install frontend dependencies:
+
+```bash
+cd frontend
+npm ci
+```
+
+## 2. Configure one local environment
+
+Copy `backend/.env.example` to `backend/.env`. Fill in:
+
+- Your dedicated Neon PostgreSQL URL and a random `JWT_SECRET` of at least 32 characters.
+- The existing Facebook App ID, App Secret, Login Configuration ID and token-encryption key. Set the Meta redirect URI to `http://localhost:3000/api/facebook/callback`.
+- Cloudinary cloud name, API key and API secret. The hackathon profile selects private Cloudinary storage automatically.
+- One Gemini API key from one eligible unbilled project.
+- Optional Gmail sender address and Gmail App Password.
+- Set `CYBERCRIME_EMAIL` locally to `shajidulkabir12345@gmail.com` for the personal test inbox. Do not commit your real `.env`.
+
+For the full multimodal stored-content trial, set these values only after reviewing the terms, permissions and decoder environment:
 
 ```dotenv
 SAFESPHERE_PROFILE=hackathon
 AI_REAL_PROVIDER=gemini_free
 GEMINI_FREE_REAL_CONTENT_ENABLED=true
-GEMINI_FREE_TEXT_ONLY=true
-GEMINI_FREE_PROJECT_CONFIRMED=true
-AI_A1_DATA_TRANSFER_APPROVED=true
+GEMINI_FREE_TEXT_ONLY=false
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_EXPECTED_MODEL_VERSION=gemini-3.5-flash-lite
+AI_A2_DECODER_ISOLATION_APPROVED=true
 ```
 
-4. Run `python -m app.hackathon --check` then `python -m app.hackathon` from `backend`. Preflight checks local configuration, fonts and database connectivity only. No Cloudinary, S3, media decoder approval, paid key or SMTP setup is needed. In a second terminal from `frontend` run `npm ci` then `npm run dev -- --hostname 127.0.0.1`. Open [localhost](http://localhost:3000).
-5. Sign in as owner, connect/select your authorized Page and set retention in Settings. Select a post under Posts, choose **Fetch comments** and wait for retrieval. Review and select 1–20 text comments on one page, confirm permission and click **Start Analysis**. Start with one. Reload and review again if a version changed. A selection never opts in future versions. Media, mixed comments, author metadata, parent text and post captions are excluded from inference. One request carries the selected text with an ephemeral ID. A reused result is labeled.
-6. Inspect the saved comment's assessment and **View incidents**. Once the draft is ready, use **Reports → Open case → Preview → Download exact PDF**. Check the original evidence and SHA-256. A safe result produces no complaint. Every generated draft needs human review. This mode sends no email and does no monitoring.
+Use the exact model ID available to your project. `GEMINI_EXPECTED_MODEL_VERSION` must match the exact `modelVersion` returned by a successful Gemini request; change it if the provider returns a different version. Keep the request/day cap at or below the actual quota shown for your project. The free provider uses the first key only and does not rotate keys to bypass quota.
 
-The default ceiling is 20 attempts per Pacific day and at least 12 seconds between starts. The project may have lower limits. Explicit 429 responses pause dispatch across the scheduler before bounded retries. Failed credentials, schema or model rejections require correction. Uncertain dispatches, including mismatched receipts, require reconciliation before further calls. Never switch keys or delete reservations to clear a hold.
+The text-only mode is not this demo: it disables media capture and email. Do not set `GEMINI_FREE_TEXT_ONLY=true`.
 
-PDFs can contain original evidence. Keep the same local account and private Linux filesystem for workers and API. The directory `~/.safesphere-reports` must be owner-only (0700). Storage is local and requires manual retention cleanup, including downloads. Stop the launcher and restore the prior profile before changing environments. Disabling the profile does not erase trial records or files.
+A billing-enabled `GEMINI_PAID_API_KEY` is a separate route. It requires reviewed model registry entries, current prices, scoped transfer approvals and workspace budgets in the database; adding a paid key to `.env` alone does not activate it.
 
-## Default fixed-sample profile
+## 3. Prepare the database
 
-Copy backend/.env.example to backend/.env, preserve existing Neon URL, JWT secret, Facebook encryption key and credentials. Fill Cloudinary and Gemini credentials. SAFESPHERE_PROFILE=hackathon is explicit local-only opt-in. Do not copy advanced flags. Existing deployments can retain their advanced environment or use backend/.env.advanced.example; advanced defaults and gates are unchanged. Profile resets stale advanced flags, selects Cloudinary, enables authorized manual ingestion, shared pacing, metadata dispatcher and security throttling. Ollama/OpenAI, real AI launch, Telegram, webhook, scheduled monitoring, legal automation, billing and erasure remain off. No fabricated UUIDs or approvals.
+Back up and rehearse against a disposable database before using your hackathon database.
 
-After backup and disposable migration rehearsal, apply reviewed Alembic migrations through 0039. Do not reimport baseline or merely stamp an upgraded version. Install dependencies and FFmpeg for media samples. From backend: python -m app.hackathon --check; python -m app.hackathon. This starts local API on 127.0.0.1:8000 and three capture/metadata workers. From frontend: npm ci; npm run dev -- --hostname 127.0.0.1. Open http://localhost:3000.
+For a database that already has the SafeSphere baseline schema:
 
-Connect/select authorized Facebook Page and approve retention in Privacy settings. Fetch a few comments using preparation controls; verify private Cloudinary connectivity/access on synthetic files before real media storage. Real comments remain real retrieval data. Scans page has a separate Live Gemini panel: select a fixed text/image/GIF/video/report/copilot sample, confirm a single unbilled project, click Analyze sample. Actual validated API response/version/usage displayed, not a real finding. CLI alternative: python -m benchmarks.gemini_demo --stage text --execute --confirm-free-project.
+```bash
+cd backend
+python -m alembic current
+python -m alembic upgrade head
+python -m app.database_preflight
+```
 
-Default gemini-3.5-flash-lite; actual returned modelVersion recorded, not operator-pinned for synthetic profile. Local caps 1 attempt/minute, 6/day, 34816 reserved tokens/minute are application limits, NOT verified project quotas. Provider 429 pauses all keys; switch only on explicit invalid key rejection. No quota bypass or automatic retry. Actual free access and quotas must be available; no billing setup. Keep one local journal/host. Google prohibits personal, confidential and sensitive data in unpaid services (https://ai.google.dev/gemini-api/terms). Real raw Page inference remains unavailable in this profile. No production migration or live cloud verification in this change.
+For a brand-new empty database, first import `database/SafeSphere_AI_Database_Schema_v1.sql`, then stamp only the verified baseline as `0001_baseline`, and run `python -m alembic upgrade head`. Never stamp an unknown or partially migrated database. Do not re-import the baseline into an existing database.
 
+## 4. Start the backend and frontend
 
-## Optional real-content route (billing-enabled Gemini only)
-Set `AI_REAL_PROVIDER=gemini_paid` and `GEMINI_PAID_PROJECT_CONFIRMED=true` only after verifying active billing and permission to process the authorized Page content. Set the A1/A2 transfer and decoder isolation switches only after review. Register reviewed Gemini model IDs and exact observed modelVersion values, prices including output thinking tokens, scoped owner transfer approvals and workspace budget using the existing A1/A2 contracts; enter the four approved model revision UUIDs in the optional env fields. Upgrade after backup/rehearsal through 0039. Launcher starts the existing bounded real scheduler pools, incident and local PDF workers. Use Start Analysis on an authorized post; existing budget and owner gates remain. Video/GIF use sampled frames and coverage is explicitly partial where applicable. This does not activate paid A4/A5, automatic case/report selection or SMTP; these remain separate work. Do not submit sensitive, confidential or personal data to unpaid Gemini. No live verification performed.
+From `backend`, with the virtual environment active:
 
+```bash
+python -m app.hackathon --check
+python -m app.hackathon
+```
 
-## Trial email
-Fill SMTP_EMAIL and SMTP_APP_PASSWORD for a Gmail sender and CYBERCRIME_EMAIL for your personal Gmail trial recipient. Keep credentials local. Review a generated PDF: Approve, Correct or Reject. Only the latest approved report can prepare an exact package. Confirm password and package, then separately confirm sending the exact PDF to the displayed configured test address. A successful response means SMTP acceptance only; uncertain dispatches are held without resend. No government or official delivery is performed. SMTP is mocked in tests; live inbox verification is pending.
+The preflight checks Facebook configuration, the selected Gemini route, Cloudinary configuration, the real worker gates, PDF dependencies and database readiness. It does not make a live Facebook, Cloudinary, Gemini or SMTP request.
 
+From `frontend` in another terminal:
 
-### Sequential processing and automatic drafts
-Keep `GEMINI_API_KEY` as the free sample list; set `GEMINI_PAID_API_KEY` to exactly one reviewed billed key for real-content processing. The local launcher uses a single scheduler for history, text, image, GIF, video and fusion; media waits for retained capture, each historical batch closes before the next fetch. Paid dispatches use a shared conservative minimum interval (default 6 seconds), not a promised provider quota. Any unresolved paid dispatch holds all further local Gemini inference pending reconciliation. Do not run independent advanced workers alongside this local launcher. New completed non-monitoring hackathon runs automatically queue private incident-group drafts after the A3 projection queue drains. Each PDF has up to ten retained candidate snapshots; larger groups produce separate drafts, not one consolidated whole-post report. Missing/expired/stale evidence is counted as skipped, and a scan without candidates does not create a complaint PDF. Open Cases to review, correct or reject each draft. SMTP still requires exact approved report, configured personal Gmail recipient and explicit send confirmation. No live data transfer or inbox delivery verified.
+```bash
+npm run dev -- --hostname 127.0.0.1
+```
 
-### Separate multimodal free trial (GEMINI_FREE_TEXT_ONLY=false)
-Set AI_REAL_PROVIDER=gemini_free, GEMINI_FREE_REAL_CONTENT_ENABLED=true and the existing GEMINI_API_KEY list. Confirm isolated media decoding and set AI_A2_DECODER_ISOLATION_APPROVED=true only when reviewed. Set GEMINI_MODEL and GEMINI_EXPECTED_MODEL_VERSION to the available free model and its exact returned version if different from defaults. Migrate through 0039 on a backed-up/rehearsed database. Use a controlled authorized Page post with reviewed non-personal, non-confidential, non-sensitive comment text and imagery. Fetch/store first, then confirm the exact stored content on Start Analysis. No re-fetch or ongoing monitoring: snapshot the saved versions and media hashes, process in batches of 100, one request at a time; only comment content, pseudonymous correlation ID and frame metadata leave the app. Parent/post caption and author metadata remain local. Obvious email/URL/phone or commenter name in text is withheld; this check is not an anonymizer. Media must already have been reviewed by the owner. The key list is accepted but no quota hopping: first key only, stop on provider rejection/quota or ambiguous response. Local default 20 calls/day and 12-second spacing are conservative application limits, not a Google quota promise. No fabricated production evaluation approvals: local trial uses separate registry entries and per-run consent. Zero rates are for a genuinely unpaid project, not a guarantee of remote billing. Automatic incident draft PDFs remain human-reviewed. No live verification performed.
+Open [http://localhost:3000](http://localhost:3000) and sign in as the workspace owner.
+
+## 5. Demonstrate the workflow
+
+1. Open Dashboard, connect Facebook and select the authorized Page.
+2. Open Settings/Privacy and set the Page's retention period.
+3. Open Posts. Select one small post and click **Fetch comments**. Wait until historical ingestion completes. The history job continues through available Graph pages; do not use the bounded update-window action if you want the full history.
+4. Wait for media capture to finish. In Saved comments, check that text and supported attachments display from private storage. Unsupported or expired files are shown as unavailable.
+5. Click **Start Analysis** for that post. The owner confirmation explicitly covers the already-stored comment text and media. This free trial snapshots saved versions; it does not fetch new comments during analysis and does not monitor future edits.
+6. Wait for the sequential workers to finish the text, image, GIF, video and fusion stages. Open **Cases** to review the incident candidates. If there are no supported candidates, the system does not invent a complaint.
+7. Open the generated case/report. Preview the exact PDF and evidence. Use **Approve**, **Correct / request new version**, or **Reject**. Rejected reports cannot be sent. For corrections, add reviewer feedback, prepare/edit the proposal, save it and confirm creation of a new draft PDF. The new draft must be reviewed again.
+8. For an approved latest report, open **Final approval, export and trial email**. Prepare the exact package, approve it with the SafeSphere password, then separately confirm sending to the displayed personal test address. Check the email inbox manually.
+
+## 6. What to say during the demonstration
+
+- Neon stores the comment records, versions, task state, analysis results, incident records and report metadata.
+- Cloudinary stores private original media assets. The database stores their scoped asset references, hashes, MIME types and retention metadata.
+- Gemini analysis is sequential and tied to the exact saved comment version. The system reports unavailable media and partial video coverage rather than claiming complete evidence.
+- AI assessments are preliminary moderation signals, not legal findings. A human must approve the report.
+- The final email is only a personal Gmail simulation. It contains the approved PDF, not a direct government submission or a bundle of all original media files.
+
+If the run stalls, inspect the status in Posts and the redacted worker output in the backend terminal. Do not rotate Gemini keys, delete task reservations or retry an ambiguous provider dispatch to force progress.
