@@ -76,3 +76,9 @@ def test_project_keyring_requires_distinct_explicit_project_ids():
         g.project_keyring(s.model_copy(update={"gemini_project_ids":"project-one,project-one"}))
     with pytest.raises(g.Blocked):
         g.project_keyring(s.model_copy(update={"gemini_project_ids":""}))
+
+
+def test_rejected_reads_google_retry_info_without_a_retry_after_header():
+    rejection=g.Rejected(403,error_body={"error":{"status":"RESOURCE_EXHAUSTED","details":[
+        {"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"23.5s"}]}})
+    assert rejection.retryable and rejection.delay==24 and not rejection.disable_project
