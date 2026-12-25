@@ -9,7 +9,7 @@ import logging
 import sqlite3
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 from sqlalchemy import text
@@ -108,14 +108,29 @@ def cycle(engine, settings, cursors, *, page=run_page, worker=process_one, ready
             with ThreadPoolExecutor(max_workers=len(stage_jobs),thread_name_prefix="safesphere-gemini") as executor:
                 futures={executor.submit(worker,engine,settings,w,j,pool):pool
                          for pool,w,j in stage_jobs}
-                for future in as_completed(futures):
-                    pool=futures[future]
+                pending=set(futures)
+                while pending:
+                    done,pending=wait(pending,timeout=15,return_when=FIRST_COMPLETED)
+                    if not done:
+                        try:
+                            from .ops import heartbeat
+                            heartbeat(engine,settings,"hackathon_scheduler")
+                        except Exception:
+                            LOG.warning("Scheduler heartbeat refresh failed during Gemini analysis")
+                        continue
+                    for future in done:
+                        pool=futures[future]
+                        try:
+                            result=future.result()
+                        except Exception:
+                            LOG.exception("Gemini analysis stage %s failed; it will be retried",pool)
+                            result="error"
+                        counts[result]=counts.get(result,0)+1
                     try:
-                        result=future.result()
+                        from .ops import heartbeat
+                        heartbeat(engine,settings,"hackathon_scheduler")
                     except Exception:
-                        LOG.exception("Gemini analysis stage %s failed; it will be retried",pool)
-                        result="error"
-                    counts[result]=counts.get(result,0)+1
+                        LOG.warning("Scheduler heartbeat refresh failed during Gemini analysis")
         _run_pool(engine,settings,cursors,"fusion",page,worker,counts)
         return counts
 
