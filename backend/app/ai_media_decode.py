@@ -145,7 +145,7 @@ def decode(source,stream):
                             error_type=candidate
                         if (isinstance(location,str) and location.isidentifier()
                                 and isinstance(module,str) and module.startswith("av.")
-                                and isinstance(filename,str) and filename.endswith(".py")
+                                and isinstance(filename,str) and filename.endswith((".py",".pyx",".pxd"))
                                 and type(line) is int and 0<line<1000):
                             error_type=f"{error_type} at {module}.{location}:{line}"
                     except (OSError,ValueError,TypeError):
