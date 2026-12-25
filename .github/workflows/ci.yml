@@ -43,8 +43,8 @@ jobs:
             backend/requirements-dev.txt
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt
-      - name: Install isolated decoder test system dependency
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg tesseract-ocr tesseract-ocr-eng tesseract-ocr-ben fonts-dejavu-core fonts-noto-core fontconfig poppler-utils
+      - name: Install OCR and PDF test system dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-ben fonts-dejavu-core fonts-noto-core fontconfig poppler-utils
       - name: Import authoritative existing PostgreSQL schema
         env:
           PGPASSWORD: ci-only-test-password
