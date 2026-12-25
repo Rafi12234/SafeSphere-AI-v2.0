@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from app import hackathon_scheduler
 from app.hackathon_scheduler import cycle
 from app.real_run import POOLS,STAGES
 
@@ -101,3 +102,32 @@ def test_hackathon_text_only_runtime_skips_media_and_unconfigured_ai(monkeypatch
     monkeypatch.setattr(hackathon_scheduler, "configured", lambda s: False)
 
     assert hackathon_scheduler.runtime_cycle(None, settings, {}) == {}
+
+
+
+def test_free_quota_ready_uses_postgres_compatible_count_star(monkeypatch):
+    class Result:
+        def scalar_one(self):
+            return True
+
+    class FakeSession:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, statement, params):
+            sql = "".join(str(statement).lower().split())
+            assert "selectcount(*)<:limit" in sql
+            assert params == {"limit": 20}
+            return Result()
+
+    settings = SimpleNamespace(
+        ai_real_provider="gemini_free",
+        gemini_free_max_requests_per_day=20,
+    )
+    monkeypatch.setattr(hackathon_scheduler, "Session", lambda engine: FakeSession())
+    monkeypatch.setattr(hackathon_scheduler, "cooldown", lambda db: None)
+
+    assert hackathon_scheduler.free_quota_ready(object(), settings) is True
