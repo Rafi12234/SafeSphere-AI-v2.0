@@ -14,16 +14,22 @@ ROOT="https://generativelanguage.googleapis.com/v1beta/models/"
 MAX_RESPONSE=262144
 MAX_REQUEST=12*1024*1024
 MODEL=re.compile(r"gemini-[a-z0-9][a-z0-9.-]{0,100}")
+# Google AI Studio supports both legacy API keys and newer AQ. auth keys.
+# AQ. keys are 53 characters total: the prefix plus 50 URL-safe characters.
 KEY=re.compile(r"[A-Za-z0-9_-]{20,256}")
+AUTH_KEY=re.compile(r"AQ\.[A-Za-z0-9_-]{50}")
 class Blocked(ValueError):pass
 class Ambiguous(Blocked):pass
 class Quota(Blocked):pass
+
+def valid_key(value):
+    return bool(KEY.fullmatch(value) or AUTH_KEY.fullmatch(value))
 
 def keys(s):
     raw=s.gemini_api_key
     if not raw.strip():return ()
     values=tuple(dict.fromkeys(x.strip() for x in raw.split(",")))
-    if len(values)>100 or any(not KEY.fullmatch(x) or x.upper().startswith(("YOUR_","REPLACE_","PLACEHOLDER","CHANGEME")) for x in values):
+    if len(values)>100 or any(not valid_key(x) or x.upper().startswith(("YOUR_","REPLACE_","PLACEHOLDER","CHANGEME")) for x in values):
         raise Blocked("Invalid Gemini credential list")
     return values
 

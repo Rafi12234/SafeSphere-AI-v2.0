@@ -54,3 +54,8 @@ def test_real_media_projection_preserves_only_frame_payload(stage):
     assert "ocr" not in data["manifest"] and "transcript" not in data["manifest"]
     assert projected["input"][1]["content"][2]["image_url"]=="data:image/jpeg;base64,YWJj"
     assert restore(data)["comment_id"]==ident and original["content_version"]==5
+
+
+def test_real_content_provider_accepts_current_ai_studio_auth_key():
+    s=settings().model_copy(update={"gemini_api_key":"AQ."+"A"*50})
+    assert g.enabled(s)
