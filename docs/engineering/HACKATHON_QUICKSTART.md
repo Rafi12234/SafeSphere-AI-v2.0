@@ -15,7 +15,7 @@ The email is a simulation, not an official cybercrime submission. The current em
 
 ## Important limits before the demo
 
-- **Native Windows 11 (64-bit) and Linux are supported for the local demo.** Windows uses PyAV's bundled FFmpeg libraries for media decoding and a Windows Job Object for child-process CPU/memory limits. PDF generation uses ReportLab/HarfBuzz and the Windows Nirmala UI Bengali font. You do not need WSL2, a separate FFmpeg install, Pango or GTK for the Windows path.
+- **Native Windows 10/11 (64-bit) and Linux are supported for the local demo.** Windows uses PyAV's bundled FFmpeg libraries for media decoding and a Windows Job Object for child-process CPU/memory limits. PDF generation uses ReportLab/HarfBuzz and the Windows Nirmala UI Bengali font. You do not need WSL2, a separate FFmpeg install, Pango or GTK for the Windows path.
 - On Linux, install Fontconfig and Noto Sans Bengali. PyAV also bundles FFmpeg, so a system FFmpeg install is not required by the media decoder.
 - The Windows Job Object and Linux resource limits are defense in depth, not a complete OS sandbox or network-denial boundary. The decoder child receives no app credentials or database/provider clients. Production deployment must still use a non-networked isolated worker container with a read-only filesystem.
 - Local OCR and ASR are optional independent signals. Windows OCR is used if Tesseract is on PATH or installed at `C:\Program Files\Tesseract-OCR\tesseract.exe`. ASR additionally requires the separately provisioned local CLI and checksum-verified model. If these local tools are unavailable, their signal status is recorded as unavailable; Gemini's visual-frame analysis can still run.
@@ -31,7 +31,7 @@ The email is a simulation, not an official cybercrime submission. The current em
 
 Use Python 3.12 and Node 22.
 
-### Windows 11 (64-bit)
+### Windows 10/11 (64-bit)
 
 Open Command Prompt in the repository:
 
@@ -42,7 +42,7 @@ py -3.12 -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-No separate FFmpeg, GTK, Pango or WSL2 installation is required for the Windows backend path. Windows 11 supplies the Nirmala UI Bengali font used by the PDF renderer.
+No separate FFmpeg, GTK, Pango or WSL2 installation is required for the Windows backend path. Windows 10/11 supplies the Nirmala UI Bengali font used by the PDF renderer.
 
 ### Linux
 
