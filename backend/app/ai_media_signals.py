@@ -45,6 +45,7 @@ def _run(args,root,timeout,memory_limit=768*1024*1024):
         if os.name=="nt":
             system_root=os.environ.get("SystemRoot",r"C:/Windows")
             executable=Path(str(args[0])).resolve()
+            command=[str(executable),*map(str,args[1:])]
             env={"PATH":os.pathsep.join((str(Path(sys.executable).parent),str(executable.parent),
                     str(Path(system_root)/"System32"))),
                  "SystemRoot":system_root,"WINDIR":system_root,"TEMP":str(root),"TMP":str(root),
