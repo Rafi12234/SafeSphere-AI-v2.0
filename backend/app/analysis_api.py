@@ -158,7 +158,7 @@ def run_status(job_id:UUID,request:Request,db:SessionDep):
             free_hold="A Gemini request is still in progress. The next request waits for its response."
         elif latest and latest > db.execute(text("SELECT now()-make_interval(secs=>:seconds)"),
                 {"seconds":max(12,settings.gemini_paid_min_interval_seconds)}).scalar_one():
-            free_hold="Waiting for Gemini request pacing (minimum 12 seconds between starts)."
+            free_hold=f"Waiting for Gemini request pacing (minimum {max(12,settings.gemini_paid_min_interval_seconds)} seconds between starts)."
         elif not free_quota_ready(get_engine(),settings):
             free_hold="Local daily free-call limit reached"
     return {"job_id":str(job_id),"status":run["status"],"progress":progress,"free_trial":free_trial,"free_hold":free_hold,
