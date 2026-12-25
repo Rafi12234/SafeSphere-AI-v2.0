@@ -27,7 +27,7 @@ def _check_real_workflow(settings):
         return
     from .real_run import configured
     if not configured(settings):
-        raise SystemExit("Gemini real-content configuration is incomplete; check provider, Cloudinary and media decoder settings")
+        raise SystemExit("Gemini real-content workers are not ready: check provider, Cloudinary and media decoder configuration")
     required = ("ai_incidents_enabled", "ai_evidence_enabled", "ai_reports_enabled", "ai_revisions_enabled", "ai_delivery_enabled")
     if not all(getattr(settings, name, False) for name in required):
         raise SystemExit("Hackathon reports, human review, revisions and trial delivery must be enabled")
