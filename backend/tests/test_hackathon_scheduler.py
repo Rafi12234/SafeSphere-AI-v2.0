@@ -131,3 +131,23 @@ def test_free_quota_ready_uses_postgres_compatible_count_star(monkeypatch):
     monkeypatch.setattr(hackathon_scheduler, "cooldown", lambda db: None)
 
     assert hackathon_scheduler.free_quota_ready(object(), settings) is True
+
+
+def test_free_scheduler_uses_available_project_slots_not_global_provider_cooldown(monkeypatch):
+    from app import gemini_project_scheduler
+    settings=SimpleNamespace(safesphere_profile="hackathon",ai_real_provider="gemini_free",
+        gemini_free_text_only=False,gemini_free_project_min_interval_seconds=4,
+        gemini_free_max_requests_per_day=20)
+    monkeypatch.setattr(gemini_project_scheduler,"project_pool_status",
+        lambda *a:{"available":2,"configured":2,"busy":0,"cooling_down":0,"disabled":0,"next_available_seconds":None})
+    monkeypatch.setattr(hackathon_scheduler,"free_quota_ready",lambda *a:True)
+    order=[]
+    def page(engine,after,limit):
+        return [("workspace","job")] if after is None else []
+    def worker(engine,settings,workspace,job,pool):
+        order.append(pool)
+        return "completed"
+    counts=cycle(None,settings,{},page=page,worker=worker,
+        ready=lambda *a:pytest.fail("free Gemini must not use the global provider interval"))
+    assert order==list(POOLS)
+    assert counts=={"completed":len(POOLS)}
