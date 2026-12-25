@@ -65,3 +65,26 @@ def test_safety_and_identity():
     raw=response();raw["candidates"][0]["finishReason"]="SAFETY"
     assert g.decode(raw,"gemini-fixture")[2] is None
     with pytest.raises(g.Ambiguous):g.decode(raw,"gemini-other")
+
+
+def test_current_ai_studio_aq_auth_key_list_is_accepted():
+    auth_keys=["AQ."+f"{i:02d}"+"A"*48 for i in range(18)]
+    assert len(g.keys(settings(gemini_api_key=",".join(auth_keys))))==18
+    assert g.keys(settings(gemini_api_key="AQ."+"A"*50))==("AQ."+"A"*50,)
+    with pytest.raises(g.Blocked):
+        g.keys(settings(gemini_api_key="AQ."+"A"*49))
+    with pytest.raises(g.Blocked):
+        g.keys(settings(gemini_api_key="AQ."+"A"*49+"."))
+
+
+def test_dispatch_sends_current_ai_studio_aq_auth_key(tmp_path):
+    key="AQ."+"Z"*50
+    s=settings(gemini_api_key=key)
+    guard=g.Guard(tmp_path/"aq-quota.db",s)
+    seen=[]
+    def handler(req):
+        seen.append(req.headers["x-goog-api-key"])
+        return httpx.Response(200,json=response())
+    ident,usage,value=g.dispatch(s,guard,body(),34816,client_factory=factory(handler))
+    assert seen==[key]
+    assert ident=="gemini-receipt" and value=={"ok":True}
