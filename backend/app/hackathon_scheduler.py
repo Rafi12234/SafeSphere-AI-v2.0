@@ -43,7 +43,7 @@ def free_quota_ready(engine, settings):
     with Session(engine) as db:
         if cooldown(db):
             return False
-        return db.execute(text("""SELECT count()<:limit FROM ai_cost_reservations r JOIN ai_price_catalog p ON p.id=r.price_id
+        return db.execute(text("""SELECT count(*)<:limit FROM ai_cost_reservations r JOIN ai_price_catalog p ON p.id=r.price_id
             JOIN model_registry m ON m.id=p.model_revision_id WHERE m.provider='gemini_free' AND r.submitted_at >=
             date_trunc('day',now() AT TIME ZONE 'America/Los_Angeles') AT TIME ZONE 'America/Los_Angeles'"""),
             {"limit": settings.gemini_free_max_requests_per_day}).scalar_one()
