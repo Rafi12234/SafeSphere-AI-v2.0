@@ -148,6 +148,7 @@ def apply_profile(settings: Settings) -> Settings:
         "ai_a2_decoder_isolation_approved":settings.ai_a2_decoder_isolation_approved} if free else {}
     paid_config = {name:getattr(settings,name) for name in ("gemini_paid_project_confirmed","gemini_paid_api_key","gemini_paid_min_interval_seconds","ai_real_provider","ai_a1_data_transfer_approved","ai_a2_data_transfer_approved","ai_a2_decoder_isolation_approved","ai_default_text_model_revision","ai_default_image_model_revision","ai_default_gif_model_revision","ai_default_video_model_revision") } if paid else {}
     profile = settings.model_copy(update={**defaults,
+        "ops_enabled":bool(paid or free),
         "comment_ingestion_enabled":True,"meta_gateway_enabled":True,"outbox_dispatch_enabled":True,
         "media_storage_enabled":True,"media_storage_provider":"cloudinary","security_hardening_enabled":True,
         "gemini_demo_enabled":bool(settings.gemini_api_key.strip()),
