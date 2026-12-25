@@ -131,13 +131,7 @@ def run_status(job_id:UUID,request:Request,db:SessionDep):
             FROM ops_worker_heartbeats WHERE worker='hackathon_scheduler'
             ORDER BY updated_at DESC LIMIT 1""")).scalar_one_or_none() or "offline"
     free_hold=None
-    if free_trial:
-        failure=db.execute(text("""SELECT t.last_error FROM processing_tasks t
-            JOIN analysis_batches b ON b.id=t.batch_id WHERE b.job_id=:j AND b.workspace_id=:w
-              AND t.status='dead' AND t.last_error LIKE 'Gemini %' ORDER BY t.finished_at DESC LIMIT 1"""),
-            {"j":job_id,"w":w}).scalar_one_or_none()
-        if failure:
-            free_hold=failure+". Check configuration and start a new run for failed comments."
+    free_hold=None
     gemini_projects=None
     if free_trial and run["status"]=="active":
         from .hackathon_scheduler import free_quota_ready
