@@ -138,31 +138,30 @@ def run_status(job_id:UUID,request:Request,db:SessionDep):
             {"j":job_id,"w":w}).scalar_one_or_none()
         if failure:
             free_hold=failure+". Check configuration and start a new run for failed comments."
+    gemini_projects=None
     if free_trial and run["status"]=="active":
-        from .hackathon_scheduler import free_quota_ready,cooldown
-        until=cooldown(db)
-        ambiguous=db.execute(text("""SELECT EXISTS(SELECT 1 FROM ai_cost_reservations r
-            JOIN ai_price_catalog p ON p.id=r.price_id JOIN model_registry m ON m.id=p.model_revision_id
-            WHERE m.provider='gemini_free' AND r.status='ambiguous')""")).scalar_one()
-        inflight=db.execute(text("""SELECT EXISTS(SELECT 1 FROM ai_cost_reservations r
-            JOIN ai_price_catalog p ON p.id=r.price_id JOIN model_registry m ON m.id=p.model_revision_id
-            WHERE m.provider='gemini_free' AND r.status='submitted')""")).scalar_one()
-        latest=db.execute(text("""SELECT max(r.submitted_at) FROM ai_cost_reservations r
-            JOIN ai_price_catalog p ON p.id=r.price_id JOIN model_registry m ON m.id=p.model_revision_id
-            WHERE m.provider='gemini_free'""")).scalar_one()
-        if until:
-            free_hold="Gemini quota cooldown until "+until.isoformat()
-        elif ambiguous:
-            free_hold="Gemini has an unconfirmed request. Further calls are safely paused until it is reconciled."
-        elif inflight:
-            free_hold="A Gemini request is still in progress. The next request waits for its response."
-        elif latest and latest > db.execute(text("SELECT now()-make_interval(secs=>:seconds)"),
-                {"seconds":max(12,settings.gemini_paid_min_interval_seconds)}).scalar_one():
-            free_hold=f"Waiting for Gemini request pacing (minimum {max(12,settings.gemini_paid_min_interval_seconds)} seconds between starts)."
-        elif not free_quota_ready(get_engine(),settings):
-            free_hold="Local daily free-call limit reached"
+        from .hackathon_scheduler import free_quota_ready
+        from .gemini_project_scheduler import project_pool_status
+        if not free_quota_ready(get_engine(),settings):
+            free_hold="The global daily Gemini request cap has been reached."
+        else:
+            try:
+                gemini_projects=project_pool_status(get_engine(),settings)
+                if gemini_projects["available"] == 0:
+                    if gemini_projects["busy"]:
+                        free_hold="All available Gemini projects are currently processing or reconciling a request."
+                    elif gemini_projects["cooling_down"]:
+                        seconds=gemini_projects["next_available_seconds"]
+                        free_hold=("All Gemini projects are respecting their own quota pacing or cooldown"
+                                   + (f". Next project slot in about {seconds} seconds." if seconds is not None else "."))
+                    elif gemini_projects["disabled"]:
+                        free_hold="All configured Gemini project keys are disabled. Check their API access and update the affected key."
+                    else:
+                        free_hold="No Gemini project slot is currently available."
+            except ValueError:
+                free_hold="Gemini project keyring configuration is invalid. Check GEMINI_PROJECT_IDS."
     return {"job_id":str(job_id),"status":run["status"],"progress":progress,"free_trial":free_trial,"free_hold":free_hold,
-        "worker_status":worker_status,
+        "worker_status":worker_status,"gemini_projects":gemini_projects,
         "budget":{k:str(v) for k,v in budget.items()} if budget else None,"can_manage":real_run._owner(db,w,actor),
         "draft_reports":draft_reports}
 
