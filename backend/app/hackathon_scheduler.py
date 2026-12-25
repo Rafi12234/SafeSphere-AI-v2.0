@@ -17,7 +17,7 @@ def provider_ready(engine,seconds):
 
 def cooldown(db):
     return db.execute(text("""SELECT max(available_at) FROM processing_tasks
-        WHERE pool='text' AND last_error='Gemini quota reached' AND available_at>now()
+        WHERE last_error='Gemini quota reached' AND available_at>now()
           AND status IN ('retry','dead')""")).scalar_one()
 
 
