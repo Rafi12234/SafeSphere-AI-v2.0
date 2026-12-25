@@ -263,7 +263,11 @@ SafeSphere-AI/
 
 Choose the local hackathon or advanced profile. Do not copy a local-only configuration to production.
 
-### Local hackathon: actual stored-comment trial
+### Local hackathon with reviewed text
+
+For a real Facebook Page comment, Gemini free-tier classification, incident review and a private downloadable PDF, follow the [text-only quickstart](docs/engineering/HACKATHON_QUICKSTART.md#text-only-facebook-trial-with-unpaid-gemini). This opt-in Linux/WSL profile uses only owner-selected text versions. It requires permission for unpaid processing and needs no Cloudinary, S3, SMTP or media decoder. A safe comment produces no complaint.
+
+### Local hackathon with media
 
 Use a supported Linux environment with Python 3.12, Node.js 22, PostgreSQL/Neon connectivity, FFmpeg and the PDF/font dependencies documented in the [quick start](docs/engineering/HACKATHON_QUICKSTART.md). Review decoder isolation before enabling media analysis.
 

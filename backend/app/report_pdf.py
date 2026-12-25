@@ -52,10 +52,14 @@ h3{font-size:11pt;margin-bottom:2pt} p{margin:5pt 0;white-space:pre-wrap;overflo
     out.append("<h2>Limitations and retention</h2><p>Hashes demonstrate integrity since capture, not authenticity. Captures may be partial and context may have changed. Machine observations require review. Source passages are verified for exact text, not legal relevance. No external delivery is authorized.</p><p>Retention deadline: "+e(manifest["retention_until"])+"</p></body></html>")
     return "".join(out)
 
-def render(manifest):
+def check_font():
     # Fail closed when deployment lacks Bengali-capable fonts.
     match=subprocess.run(["fc-match","-f","%{family}","Noto Sans Bengali"],capture_output=True,text=True,timeout=5,check=True)
     if "Noto Sans Bengali" not in match.stdout: raise ValueError("Bengali report font unavailable")
+
+
+def render(manifest):
+    check_font()
     from weasyprint import HTML
     def deny(*args,**kwargs): raise ValueError("External PDF resource prohibited")
     raw=HTML(string=html_report(manifest),url_fetcher=deny).write_pdf()

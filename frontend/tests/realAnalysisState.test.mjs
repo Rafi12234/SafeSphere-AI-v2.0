@@ -15,3 +15,14 @@ test("missing, partial and stale results are never described as safe",()=>{
   assert.match(resultStatus("analyzed",0),/No current/);
   assert.match(resultStatus("pending",1),/Awaiting/);
 });
+
+import { textSelection } from "../src/components/posts/realAnalysisState.ts";
+test("text-only review binds the exact selection and omits the message", () => {
+  const row = {id:"a",message:"one",content_version:1,content_type:"text",source_status:"available"};
+  assert.deepEqual(textSelection([row,{...row,id:"b"}],["a/1"]),[{comment_id:"a",content_version:1}]);
+  for (const change of [{content_version:2},{content_type:"mixed"},{message:" "},{source_status:"removed"}]) {
+    assert.deepEqual(textSelection([{...row,...change}],["a/1"]),[]);
+  }
+  assert.deepEqual(textSelection([row],["a/1","b/1"]),[]);
+  assert.deepEqual(textSelection([row],["a/1","a/1"]),[]);
+});

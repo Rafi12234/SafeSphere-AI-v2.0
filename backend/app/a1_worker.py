@@ -110,7 +110,7 @@ def process_one_text(engine,settings,workspace,job,*,client_factory=None):
         _defer_unspent(engine,task)
     # Reconcile terminal stage results, but leave pending cost ambiguity
     # blocking the page. No synthetic receipts or invented results.
-    if outcome in ("completed","reused","stale","invalid_output","unavailable"):
+    if outcome in ("completed","reused","stale","invalid_output","unavailable","rejected"):
         reconcile_run(engine,job)
     return outcome
 

@@ -3,7 +3,7 @@ import time,logging,sqlite3
 from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from .real_run import POOLS,STAGES,configured,process_one
+from .real_run import POOLS,STAGES,configured,process_one,enabled_stages
 from .real_scheduler import run_page
 
 # No provider call while an earlier submission has unknown cost/outcome.
@@ -15,9 +15,17 @@ def provider_ready(engine,seconds):
             AND (r.status IN ('submitted','ambiguous') OR r.submitted_at>now()-make_interval(secs=>:seconds))
             )"""),{"seconds":seconds}).scalar_one()
 
+def cooldown(db):
+    return db.execute(text("""SELECT max(available_at) FROM processing_tasks
+        WHERE pool='text' AND last_error='Gemini quota reached' AND available_at>now()
+          AND status IN ('retry','dead')""")).scalar_one()
+
+
 def free_quota_ready(engine,settings):
     if getattr(settings,"ai_real_provider",None)!="gemini_free":return True
     with Session(engine) as db:
+        if cooldown(db):
+            return False
         return db.execute(text("""SELECT count(*)<:limit FROM ai_cost_reservations r JOIN ai_price_catalog p ON p.id=r.price_id
             JOIN model_registry m ON m.id=p.model_revision_id WHERE m.provider=\'gemini_free\' AND r.submitted_at >=
             date_trunc(\'day\',now() AT TIME ZONE \'America/Los_Angeles\') AT TIME ZONE \'America/Los_Angeles\'"""),
@@ -26,8 +34,10 @@ def free_quota_ready(engine,settings):
 def cycle(engine,settings,cursors,*,page=run_page,worker=process_one,ready=provider_ready):
     counts={}
     offset=cursors.get("_stage_offset",0)
-    stages=STAGES[offset:]+STAGES[:offset]
-    for pool in ("history","fresh",*stages,"fusion"):
+    allowed=enabled_stages(settings)
+    stages=allowed[offset:]+allowed[:offset]
+    pools=("history","text") if allowed==("text",) else ("history","fresh",*stages,"fusion")
+    for pool in pools:
         if pool in STAGES and (not ready(engine,settings.gemini_paid_min_interval_seconds) or not free_quota_ready(engine,settings)):
             counts["provider_hold"]=counts.get("provider_hold",0)+1
             continue
@@ -44,7 +54,7 @@ def cycle(engine,settings,cursors,*,page=run_page,worker=process_one,ready=provi
             result="error"
         counts[result]=counts.get(result,0)+1
         if pool in STAGES and result not in ("idle","blocked","disabled"):
-            cursors["_stage_offset"]=(STAGES.index(pool)+1)%len(STAGES)
+            cursors["_stage_offset"]=(allowed.index(pool)+1)%len(allowed)
     return counts
 
 def main():

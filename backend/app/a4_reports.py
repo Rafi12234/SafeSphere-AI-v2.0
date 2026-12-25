@@ -14,7 +14,7 @@ from .ai_results import digest
 from .ai_costs import amount,calculate,canonical,quantities,_exceeds
 from .policy_retrieval import search
 from .policy_citations import candidate_citations,Citation,verify_all
-from .media_storage import PrivateStorage,StorageError,storage_configured,storage_key,logical_key
+from .media_storage import PrivateStorage,StorageError,report_storage_configured,storage_key,logical_key
 
 def now():return datetime.now(timezone.utc)
 def plain(value):return jsonable_encoder(value)
@@ -38,7 +38,7 @@ def retained(db,w,c,case,manifest):
 
 def enqueue(db,w,c,actor,case,request,settings,*,commit=True):
     evidence.lock_scope(db,w,c)
-    if not storage_configured(settings):raise ValueError("Private report storage unavailable")
+    if not report_storage_configured(settings):raise ValueError("Private report storage unavailable")
     record=evidence.case_row(db,w,c,case)
     if not record or record["revision"]!=request["expected_revision"]:raise ValueError("Case changed or unavailable")
     if record["status"]=="closed":raise ValueError("Closed case")

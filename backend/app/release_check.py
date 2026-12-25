@@ -15,7 +15,7 @@ PUBLIC=PRIVATE+("meta_app_review","unrelated_authorized_page","provider_data_ter
     "public_security_review","public_legal_terms","operations_slo")
 HASH=re.compile(r"^[0-9a-f]{64}$")
 COMMIT=re.compile(r"^[0-9a-f]{40}$")
-EXPECTED_SCHEMA="0037_local_provider"
+from .database_preflight import EXPECTED_HEAD as EXPECTED_SCHEMA
 MAX_ARTIFACT=32*1024*1024
 def required(channel):
     if channel=="private":return PRIVATE

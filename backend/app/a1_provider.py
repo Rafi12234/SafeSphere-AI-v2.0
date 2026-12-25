@@ -259,6 +259,8 @@ def execute_claimed_text(engine,settings,task_id,owner,*,client_factory=None):
         event=settle_usage(engine,workspace,reservation,provider_request_id=request_id,actual_units=units)
         if event is None:
             raise ValueError("Usage not confirmed")
+    except gemini_free_provider.Rejected as rejection:
+        return gemini_free_provider.record_rejection(engine,task_id,owner,reservation,rejection)
     except Exception:
         # Request may have incurred cost. Hold reservation; do not resend.
         mark_ambiguous(engine,workspace,reservation)
