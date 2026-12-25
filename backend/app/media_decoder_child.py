@@ -188,7 +188,7 @@ def video(root,mime):
                 collect(resampler.resample(None))
         if samples<=0:
             raise ValueError("audio stream contained no decodable samples")
-        audio_buffer=__import__("io").BytesIO()
+        audio_buffer=io.BytesIO()
         with wave.open(audio_buffer,"wb") as wav:
             wav.setnchannels(1)
             wav.setsampwidth(2)
