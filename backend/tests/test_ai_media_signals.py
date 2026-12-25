@@ -2,6 +2,7 @@
 from dataclasses import replace
 import json
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 import pytest
 from app.ai_media_signals import extract,parse_transcript,verified_model,Signals
@@ -40,7 +41,7 @@ def test_independent_signals_change_identity_and_are_untrusted_prompt_data(monke
 def test_model_checksum_fails_closed(tmp_path):
     import hashlib
     model=tmp_path/"model.bin";model.write_bytes(b"weights")
-    settings=SimpleNamespace(ai_asr_model_path=str(model),ai_asr_cli_path="/usr/bin/true",ai_asr_model_sha256="a"*64)
+    settings=SimpleNamespace(ai_asr_model_path=str(model),ai_asr_cli_path=sys.executable,ai_asr_model_sha256="a"*64)
     with pytest.raises(ValueError):
         verified_model(settings)
     settings.ai_asr_model_sha256=hashlib.sha256(b"weights").hexdigest()
@@ -63,3 +64,8 @@ def test_real_ocr_on_generated_image():
     derivation=replace(prepared.derivation,frames=(Frame(0,0,sha256(data).hexdigest(),data),))
     result=extract(derivation,SimpleNamespace())
     assert result.ocr_status=="processed" and "SAFE TEST" in result.ocr[0]["text"]
+
+
+def test_bounded_signal_subprocess_runs_on_windows_and_linux(tmp_path):
+    raw=signals._run([sys.executable,"-c","print('safesphere-signal-ok')"],tmp_path,10)
+    assert raw.strip()==b"safesphere-signal-ok"
