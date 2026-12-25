@@ -70,7 +70,7 @@ def post_progress(db,workspace,connection,posts):
         JOIN analysis_batch_stages s ON s.batch_id=b.id
         LEFT JOIN processing_tasks t ON t.batch_id=s.batch_id AND t.comment_id=s.comment_id
           AND t.content_version=s.content_version AND t.pool=s.stage
-        WHERE b.job_id=ANY(:ids)
+        WHERE b.job_id=ANY(:ids) AND b.status='open'
         GROUP BY b.job_id,s.stage
         ORDER BY b.job_id,CASE s.stage WHEN 'text' THEN 1 WHEN 'image' THEN 2 WHEN 'gif' THEN 3
           WHEN 'video' THEN 4 WHEN 'fusion' THEN 5 ELSE 6 END"""),{"ids":job_ids}).mappings().all()
