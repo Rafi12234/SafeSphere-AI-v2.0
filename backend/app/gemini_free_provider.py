@@ -13,6 +13,7 @@ from . import gemini_demo_transport as g
 from .provider_projection import project
 
 PROVIDER="gemini_free"
+Blocked = g.Blocked
 PII=re.compile(r"https?://|www\.|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|(?<!\d)(?:\+?\d[\d .()-]{7,}\d)(?!\d)",re.I)
 
 
