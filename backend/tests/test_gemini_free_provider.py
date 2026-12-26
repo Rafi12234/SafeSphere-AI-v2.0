@@ -240,3 +240,19 @@ def test_keyring_rejects_more_than_eighteen_real_content_keys():
     s=settings().model_copy(update={"gemini_api_key":",".join("K"*20+str(i).zfill(4) for i in range(19))})
     with pytest.raises(ValueError,match="18"):
         g.project_keyring(s)
+
+
+
+def test_media_results_are_conservatively_downgraded_and_reviewed():
+    original={"comment_id":"opaque","coverage":"complete","requires_review":False,
+        "primary_label":"safe","context_required":False}
+    restored=g.restore_result(original,lambda value:value,media_input=True)
+    assert restored["coverage"]=="partial"
+    assert restored["requires_review"] is True
+    assert original["coverage"]=="complete" and original["requires_review"] is False
+
+
+def test_text_result_context_gate_is_unchanged():
+    original={"comment_id":"opaque","coverage":"complete","requires_review":False,
+        "context_required":True}
+    assert g.restore_result(original,lambda value:value,media_input=False) is None
