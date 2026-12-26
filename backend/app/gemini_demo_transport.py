@@ -4,6 +4,7 @@ One project quota shared by all credentials. No quota hopping, automatic retry
 after an uncertain dispatch, external files or user-selected endpoints.
 """
 import json,re,sqlite3,time
+from hashlib import sha256
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -18,7 +19,6 @@ MODEL=re.compile(r"gemini-[a-z0-9][a-z0-9.-]{0,100}")
 # AQ. keys are 53 characters total: the prefix plus 50 URL-safe characters.
 KEY=re.compile(r"[A-Za-z0-9_-]{20,256}")
 AUTH_KEY=re.compile(r"AQ\.[A-Za-z0-9_-]{50}")
-PROJECT_ID=re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 class Blocked(ValueError):pass
 class Ambiguous(Blocked):pass
 class Quota(Blocked):pass
@@ -35,21 +35,16 @@ def keys(s):
     return values
 
 def project_keyring(s):
-    """Pair each API key with its independently quota-scoped Google project ID."""
-    values=keys(s)
-    if not values:
-        return ()
-    raw=getattr(s,"gemini_project_ids","").strip()
-    if not raw:
-        if len(values)==1:
-            return (("single-project",values[0]),)
-        raise Blocked("GEMINI_PROJECT_IDS must map one distinct project ID to every Gemini API key")
-    project_ids=tuple(x.strip() for x in raw.split(","))
-    if len(project_ids)!=len(values) or any(not PROJECT_ID.fullmatch(x) for x in project_ids):
-        raise Blocked("GEMINI_PROJECT_IDS must contain one valid project ID per Gemini API key")
-    if len(set(project_ids))!=len(project_ids):
-        raise Blocked("Each Gemini API key must map to a distinct project ID")
-    return tuple(zip(project_ids,values))
+    """Build stable internal scheduler slots from the configured API keys.
+
+    No Google project IDs are required. The operator configures one key per
+    independent project; a one-way key fingerprint identifies its local slot.
+    Raw credentials stay in memory and are never written to the database.
+    """
+    return tuple(
+        ("key-" + sha256(value.encode("utf-8")).hexdigest()[:20], value)
+        for value in keys(s)
+    )
 
 def configured(s):
     return bool(s.gemini_demo_enabled and s.gemini_free_project_confirmed and keys(s)
