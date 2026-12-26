@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -20,7 +21,24 @@ from .stored_media import router as media_router
 from .config import get_settings
 from .db import get_db
 
-app = FastAPI(title="SafeSphere AI Demo API", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """The hackathon API owns the one sequential background runtime."""
+    runtime = None
+    settings = get_settings()
+    if settings.safesphere_profile == "hackathon":
+        from .hackathon_scheduler import start_embedded
+        runtime = start_embedded(settings)
+        app.state.hackathon_runtime = runtime
+    try:
+        yield
+    finally:
+        if runtime is not None:
+            runtime.stop()
+
+
+app = FastAPI(title="SafeSphere AI Demo API", version="0.1.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -31,13 +49,15 @@ async def origin_check(request: Request, call_next):
             _require_origin(request, get_settings())
         except HTTPException:
             return JSONResponse(status_code=403, content={"detail": "Invalid request origin"})
-    started=monotonic()
+    started = monotonic()
     try:
         response = await call_next(request)
     except Exception:
-        if get_settings().ops_enabled:ops.api_record((monotonic()-started)*1000,500)
+        if get_settings().ops_enabled:
+            ops.api_record((monotonic() - started) * 1000, 500)
         raise
-    if get_settings().ops_enabled:ops.api_record((monotonic()-started)*1000,response.status_code)
+    if get_settings().ops_enabled:
+        ops.api_record((monotonic() - started) * 1000, response.status_code)
     # The session endpoint is authoritative, not cookie presence. Clear a
     # rejected cookie, including pre-SS-010 tokens and revoked sessions.
     if request.url.path == "/auth/me" and response.status_code == 401:
@@ -114,14 +134,16 @@ app.include_router(delivery_router)
 from .billing_api import router as billing_router
 app.include_router(billing_router)
 
-@app.get('/health/latency')
-def latency(request:Request):
+
+@app.get("/health/latency")
+def latency(request: Request):
     from hmac import compare_digest
-    s=get_settings()
-    token=request.headers.get("X-SafeSphere-Ops-Token","")
-    if not s.ops_enabled or len(s.ops_metrics_token)<32 or not compare_digest(token.encode(),s.ops_metrics_token.encode()):
-        raise HTTPException(404,"Metrics unavailable")
+    s = get_settings()
+    token = request.headers.get("X-SafeSphere-Ops-Token", "")
+    if not s.ops_enabled or len(s.ops_metrics_token) < 32 or not compare_digest(token.encode(), s.ops_metrics_token.encode()):
+        raise HTTPException(404, "Metrics unavailable")
     return ops.api_snapshot()
+
 
 from .hackathon_api import router as hackathon_router
 app.include_router(hackathon_router)

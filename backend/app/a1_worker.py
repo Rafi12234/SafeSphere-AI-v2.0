@@ -7,6 +7,7 @@ of a submitted, ambiguous or already-billed task; operator reconciliation needed
 import argparse
 import json
 import logging
+import threading
 import time
 from uuid import UUID
 from types import SimpleNamespace
@@ -87,14 +88,21 @@ def _defer_unspent(engine,task):
                WHERE r.task_id=t.id AND r.status IN ('reserved','submitted','ambiguous','settled'))"""),row)
         db.commit()
 
+_TEXT_CLAIM_LOCK=threading.Lock()
+
+
 def process_one_text(engine,settings,workspace,job,*,client_factory=None):
     if not configured(settings):
         return "disabled"
-    with Session(engine) as db:
-        ident=_candidate(db,workspace,job,settings)
-    if ident is None:
-        return "idle"
-    task=claim_task(engine,"text",workspace_id=workspace,job_id=job,task_id=ident,real_only=True,lease_seconds=300)
+    # Multiple scheduler threads may consume the same stage/job. Serialize
+    # only candidate selection + lease claim so each thread gets a different
+    # comment; provider requests remain fully concurrent.
+    with _TEXT_CLAIM_LOCK:
+        with Session(engine) as db:
+            ident=_candidate(db,workspace,job,settings)
+        if ident is None:
+            return "idle"
+        task=claim_task(engine,"text",workspace_id=workspace,job_id=job,task_id=ident,real_only=True,lease_seconds=300)
     if task is None:
         return "idle"
     from .a1_async_batch import try_submit

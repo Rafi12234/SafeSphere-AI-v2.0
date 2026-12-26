@@ -6,7 +6,7 @@ This is the one local workflow for demonstrating a real Facebook Page, stored co
 
 1. Connect an authorized Facebook Page and display its posts.
 2. Fetch the selected post's full available comment history using Graph API pagination. Text and comment metadata are stored in Neon. Supported image, GIF and video files are captured separately and stored as private authenticated Cloudinary assets.
-3. After the owner reviews the stored content and confirms the trial, the local sequential scheduler analyzes saved text and retained media with Gemini.
+3. After the owner reviews the stored content and confirms the trial, the local key-rotation scheduler analyzes saved text and retained media with Gemini, dispatching independent stages concurrently across available API keys.
 4. Incident candidates are grouped. The report worker creates private PDF drafts from current retained evidence.
 5. The owner reviews each draft and can approve, request corrections or reject it.
 6. Only an approved latest report can be packaged and emailed to the configured personal Gmail test inbox after a separate explicit confirmation.
@@ -17,7 +17,7 @@ The email is a simulation, not an official cybercrime submission. The current em
 
 - Use Linux or WSL2. The isolated media decoder runs only on Linux.
 - Use a controlled Page and inspect the stored comments/media before sending anything to Gemini. The unpaid Gemini route must not receive personal, confidential or sensitive material. Automated email/phone/URL checks are incomplete and are not a privacy guarantee. Review Google's [Gemini API terms](https://ai.google.dev/gemini-api/terms) and your Meta/Page permissions.
-- For an unpaid project, the local default is 20 Gemini requests per Pacific day with at least 12 seconds between starts. The actual Google project quota may be lower. A request can be needed for each comment stage and additional media stages. For tomorrow, demonstrate with one small post and a manageable number of comments; a post with thousands of comments will not finish its full AI analysis within this trial quota.
+- For the unpaid trial, the local default is a global cap of 20 Gemini requests per Pacific day across all configured projects. The scheduler uses a separate pacing/cooldown record for each verified Google project (default minimum interval: 4 seconds per project) and can run up to four independent project requests at once (bounded by the number of ready projects and the remaining daily cap). The actual quota shown in each project may be lower. A request can be needed for each comment stage and additional media stages. For tomorrow, demonstrate with one small post and a manageable number of comments; a post with thousands of comments will not finish its full AI analysis within this trial quota.
 - Historical retrieval is paginated until Facebook reports no more comments. Media capture is asynchronous. Expired, unsupported or inaccessible source files are marked unavailable rather than fabricated.
 - Images and GIFs are processed through retained frames. Video is analyzed from sampled frames and is explicitly partial; this setup does not claim full continuous video or audio coverage.
 - Each incident PDF is bounded to a small evidence set. Larger candidate groups are split across drafts. A post can therefore produce multiple case/report PDFs.
@@ -56,7 +56,7 @@ Copy `backend/.env.example` to `backend/.env`. Fill in:
 - Your dedicated Neon PostgreSQL URL and a random `JWT_SECRET` of at least 32 characters.
 - The existing Facebook App ID, App Secret, Login Configuration ID and token-encryption key. Set the Meta redirect URI to `http://localhost:3000/api/facebook/callback`.
 - Cloudinary cloud name, API key and API secret. The hackathon profile selects private Cloudinary storage automatically.
-- One Gemini API key from one eligible unbilled project.
+- Comma-separated Gemini API keys in `GEMINI_API_KEY`. The scheduler rotates keys automatically; no project IDs or separate per-key configuration are needed. Use one key from each independent Google project if you want independent quota capacity.
 - A Gmail sender address and Gmail App Password. Set `CYBERCRIME_EMAIL` to your personal Gmail test inbox. Use a 16-character Gmail App Password, not your normal Gmail password. Do not commit your real `.env`.
 
 For the full multimodal stored-content trial, set these values only after reviewing the terms, permissions and decoder environment:
@@ -71,7 +71,7 @@ GEMINI_EXPECTED_MODEL_VERSION=gemini-3.5-flash-lite
 AI_A2_DECODER_ISOLATION_APPROVED=true
 ```
 
-Use the exact model ID available to your project. `GEMINI_EXPECTED_MODEL_VERSION` must match the exact `modelVersion` returned by a successful Gemini request; change it if the provider returns a different version. Keep the request/day cap at or below the actual quota shown for your project. The free provider uses the first key only and does not rotate keys to bypass quota.
+Use the exact model ID available to your project. `GEMINI_EXPECTED_MODEL_VERSION` must match the exact `modelVersion` returned by a successful Gemini request; change it if the provider returns a different version. Keep the request/day cap at or below the actual quota shown for your project. The local scheduler assigns separate queued tasks to the least-recently-used available API key. It never retries a rate-limited task immediately on another project's key to evade that project's quota. The dashboard shows how many configured API keys are ready, active, cooling down or unavailable.
 
 The text-only mode is not this demo: it disables media capture and email. Do not set `GEMINI_FREE_TEXT_ONLY=true`.
 
@@ -94,14 +94,15 @@ For a brand-new empty database, first import `database/SafeSphere_AI_Database_Sc
 
 ## 4. Start the backend and frontend
 
-From `backend`, with the virtual environment active:
+From `backend`, with the virtual environment active, run just one command:
 
 ```bash
-python -m app.hackathon --check
 python -m app.hackathon
 ```
 
-The preflight checks Facebook configuration, the selected Gemini route, Cloudinary configuration, the real worker gates, Gmail trial settings, PDF dependencies and database readiness. It does not make a live Facebook, Cloudinary, Gemini or SMTP request.
+That starts the API and one sequential scheduler inside the same backend process. The scheduler handles comment ingestion, outbox routing, Cloudinary media capture, Gemini text/image/GIF/video analysis, incident grouping, PDF drafting and PDF rendering in order. Do not start `app.ingestion_worker`, `app.outbox_dispatcher`, `app.media_worker`, `app.hackathon_scheduler`, `app.ai_incidents`, `app.hackathon_report_worker` or `app.a4_reports` separately.
+
+The optional read-only preflight is still available with `python -m app.hackathon --check`. You can also start the API directly with `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`; the same embedded scheduler starts automatically.
 
 From `frontend` in another terminal:
 
@@ -118,7 +119,7 @@ Open [http://localhost:3000](http://localhost:3000) and sign in as the workspace
 3. Open Posts. Select one small post and click **Fetch comments**. Wait until historical ingestion completes. The history job continues through available Graph pages; do not use the bounded update-window action if you want the full history.
 4. Wait for media capture to finish. In Saved comments, check that text and supported attachments display from private storage. Unsupported or expired files are shown as unavailable.
 5. Click **Start Analysis** for that post. The owner confirmation explicitly covers the already-stored comment text and media. This free trial snapshots saved versions; it does not fetch new comments during analysis and does not monitor future edits.
-6. Wait for the sequential workers to finish the text, image, GIF, video and fusion stages. Open **Cases** to review the incident candidates. If there are no supported candidates, the system does not invent a complaint.
+6. Wait for the single backend scheduler to finish the text, image, GIF, video and fusion stages. Open **Cases** to review the incident candidates. If there are no supported candidates, the system does not invent a complaint.
 7. Open the generated case/report. Preview the exact PDF and evidence. Use **Approve**, **Correct / request new version**, or **Reject**. For corrections, add reviewer feedback, prepare/edit the proposal, save it and confirm creation of a new draft PDF. The new draft must be reviewed again.
 8. For an approved latest report, open **Final approval, export and trial email**. Prepare the exact package, approve it with the SafeSphere password, then separately confirm sending to the displayed personal test address. Check the email inbox manually.
 
@@ -130,4 +131,4 @@ Open [http://localhost:3000](http://localhost:3000) and sign in as the workspace
 - AI assessments are preliminary moderation signals, not legal findings. A human must approve the report.
 - The final email is only a personal Gmail simulation. It contains the approved PDF, not a direct government submission or a bundle of all original media files.
 
-If the run stalls, inspect the status in Posts and the redacted worker output in the backend terminal. Do not rotate Gemini keys, delete task reservations or retry an ambiguous provider dispatch to force progress.
+If the run stalls, inspect the status in Posts and the scheduler messages in the backend terminal. Do not rotate Gemini keys, delete task reservations or retry an ambiguous provider dispatch to force progress.

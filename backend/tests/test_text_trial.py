@@ -42,8 +42,8 @@ def test_text_profile_is_explicit_and_has_no_media_or_mail(monkeypatch,tmp_path)
     assert not storage_configured(s) and not s.smtp_email
     assert real_run.enabled_stages(s)==("text",)
     with pytest.raises(ValueError,match="Media"):
-        gemini_free_provider.run(s,{"model":s.gemini_model,"input":[{},{"content":[]}]},
-            SimpleNamespace(provider="gemini_free",revision=s.gemini_expected_model_version))
+        gemini_free_provider.run(object(),s,{"model":s.gemini_model,"input":[{},{"content":[]}]},
+            SimpleNamespace(provider="gemini_free",revision=s.gemini_expected_model_version),uuid4())
     monkeypatch.setenv("HOME",str(tmp_path))
     store=PrivateStorage(s)
     raw=b"%PDF-1.7\nfixture"
@@ -68,7 +68,12 @@ def test_text_profile_is_explicit_and_has_no_media_or_mail(monkeypatch,tmp_path)
 @pytest.mark.parametrize(("status","reason"),[
     (400,"schema"), (401,"key"), (403,"access"), (404,"model"), (429,"quota"), (503,None),
 ])
-def test_only_confirmed_rejections_can_release_free_dispatch(status,reason):
+def test_only_confirmed_rejections_can_release_free_dispatch(status,reason,monkeypatch):
+    from app import gemini_project_scheduler
+    monkeypatch.setattr(gemini_project_scheduler,"claim_project",lambda *a:("single-project","A"*32))
+    monkeypatch.setattr(gemini_project_scheduler,"release_project",lambda *a:None)
+    monkeypatch.setattr(gemini_project_scheduler,"cool_project",lambda *a:None)
+    monkeypatch.setattr(gemini_project_scheduler,"disable_project",lambda *a:None)
     s = profile()
     data = {"comment_id":str(uuid4()),"content_version":1,"text":"Reviewed comment"}
     body = {"model":s.gemini_model, "tools":[], "store":False, "stream":False, "max_output_tokens":1024,
@@ -80,7 +85,7 @@ def test_only_confirmed_rejections_can_release_free_dispatch(status,reason):
         requests.append(req)
         return httpx.Response(status, json={"error":{"message":"never echo provider details"}})
     with pytest.raises(ValueError) as exc:
-        gemini_free_provider.run(s,body,approval,client_factory=lambda:httpx.Client(transport=httpx.MockTransport(send)))
+        gemini_free_provider.run(object(),s,body,approval,uuid4(),client_factory=lambda:httpx.Client(transport=httpx.MockTransport(send)))
     assert len(requests)==1 and "never echo" not in str(exc.value)
     if reason is None:
         assert not isinstance(exc.value,gemini_free_provider.Rejected)
@@ -154,12 +159,15 @@ def test_selective_trial_through_private_pdf(monkeypatch,tmp_path):
         def classify(handler):
             return real_run.process_one(engine,s,w,job,"text",client_factory=lambda:httpx.Client(transport=httpx.MockTransport(handler)))
         assert classify(handler)=="rejected"
-        assert not hackathon_scheduler.free_quota_ready(engine,s)
+        from app.gemini_project_scheduler import project_pool_status
+        assert project_pool_status(engine,s)["available"]==0
         assert "cooldown" in client.get(run).json()["free_hold"]
         assert classify(handler)=="idle" and len(sent)==1
         with Session(engine) as db:
             assert db.execute(text("""UPDATE processing_tasks SET available_at=now()
                 WHERE workspace_id=:w AND status='retry' AND available_at>now()+interval '70 seconds'"""),{"w":w}).rowcount==1
+            db.execute(text("""UPDATE gemini_project_quota SET cooldown_until=now(),
+                last_started_at=now()-interval '10 seconds' WHERE project_id LIKE 'key-%'"""))
             db.commit()
         assert classify(handler)=="completed" and len(sent)==2
         assert client.get(run+"/comments/"+choices["c2"]["comment_id"]).json()["outcome"]=="excluded"
@@ -185,6 +193,10 @@ def test_selective_trial_through_private_pdf(monkeypatch,tmp_path):
         # A separate safe selection must neither generate a draft nor retire c1.
         job=UUID(start([choices["c2"]]).json()["job_id"])
         assert real_run.process_one(engine,s,w,job,"history")=="fetched"
+        with Session(engine) as db:
+            db.execute(text("""UPDATE gemini_project_quota SET last_started_at=now()-interval '10 seconds'
+                WHERE project_id LIKE 'key-%'"""))
+            db.commit()
         def safe_handler(req):
             data=json.loads(json.loads(req.content)["contents"][0]["parts"][0]["text"])
             assert data["text"]=="Unselected text"

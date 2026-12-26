@@ -13,7 +13,7 @@ INSTANCE=uuid4()
 LAST={}
 LOCK=threading.Lock()
 SAMPLES=deque(maxlen=4096)
-WORKERS={"ingestion","media","a3","a4","a5","telegram",*("scheduler_"+s for s in ("history","fresh","text","image","gif","video","fusion"))}
+WORKERS={"ingestion","media","a3","a4","a5","telegram","hackathon_scheduler",*("scheduler_"+s for s in ("history","fresh","text","image","gif","video","fusion"))}
 BUCKETS=(10,25,50,100,250,500,1000,2500,5000,10000,30000)
 def api_record(elapsed,status):
     with LOCK:SAMPLES.append((time.monotonic(),max(0,elapsed),int(status)))
@@ -47,11 +47,16 @@ QUEUES={
  "telegram":("telegram_outbox","status='pending'","available_at"),
 }
 def expected_workers(s):
+    # Hackathon mode is hosted by one API-owned scheduler thread. The queue
+    # names remain internal implementation details, not separate processes.
+    if getattr(s, "safesphere_profile", None) == "hackathon":
+        return {"hackathon_scheduler"}
     result=set()
     for flag,worker in ((s.comment_ingestion_enabled,"ingestion"),(s.media_storage_enabled,"media"),(s.ai_incidents_enabled,"a3"),
         (s.ai_reports_enabled,"a4"),(s.ai_copilot_enabled,"a5"),(s.telegram_enabled,"telegram")):
         if flag:result.add(worker)
-    if s.ai_real_scheduler_enabled:result.update(x for x in WORKERS if x.startswith("scheduler_"))
+    if s.ai_real_scheduler_enabled:
+        result.update(x for x in WORKERS if x.startswith("scheduler_"))
     return result
 def sample(db,settings):
     # Each probe capped and statement timeout; no tenant identifiers or content.

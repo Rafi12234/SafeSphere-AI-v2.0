@@ -81,7 +81,6 @@ class Settings(BaseSettings):
     # Unpaid Gemini defaults to authored diagnostics. Real-content trials require separate opt-in.
     gemini_free_real_content_enabled: bool = False
     gemini_free_text_only: bool = False
-    gemini_free_max_requests_per_day: int = Field(default=20,ge=1,le=100000)
     gemini_paid_api_key: str = Field(default="",repr=False,exclude=True)
     gemini_paid_min_interval_seconds: int = Field(default=6,ge=1,le=3600)
     gemini_paid_project_confirmed: bool = False  # Operator verifies billing and provider terms.
@@ -142,12 +141,12 @@ def apply_profile(settings: Settings) -> Settings:
     free_config = {"gemini_free_real_content_enabled":True,"ai_real_provider":"gemini_free",
         "gemini_model":settings.gemini_model or "gemini-3.5-flash-lite",
         "gemini_expected_model_version":settings.gemini_expected_model_version or settings.gemini_model or "gemini-3.5-flash-lite",
-        "gemini_free_max_requests_per_day":settings.gemini_free_max_requests_per_day,
         "gemini_paid_min_interval_seconds":max(12,settings.gemini_paid_min_interval_seconds),
         "ai_a1_data_transfer_approved":True,"ai_a2_data_transfer_approved":True,
         "ai_a2_decoder_isolation_approved":settings.ai_a2_decoder_isolation_approved} if free else {}
     paid_config = {name:getattr(settings,name) for name in ("gemini_paid_project_confirmed","gemini_paid_api_key","gemini_paid_min_interval_seconds","ai_real_provider","ai_a1_data_transfer_approved","ai_a2_data_transfer_approved","ai_a2_decoder_isolation_approved","ai_default_text_model_revision","ai_default_image_model_revision","ai_default_gif_model_revision","ai_default_video_model_revision") } if paid else {}
     profile = settings.model_copy(update={**defaults,
+        "ops_enabled":bool(paid or free),
         "comment_ingestion_enabled":True,"meta_gateway_enabled":True,"outbox_dispatch_enabled":True,
         "media_storage_enabled":True,"media_storage_provider":"cloudinary","security_hardening_enabled":True,
         "gemini_demo_enabled":bool(settings.gemini_api_key.strip()),

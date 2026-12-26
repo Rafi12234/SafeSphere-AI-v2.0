@@ -17,9 +17,9 @@ from . import local_provider,gemini_paid_provider,gemini_free_provider
 from .a1_provider import (key_configured,strict_schema,POLICY_TEXT,send_request,
     decode_usage,structured_output)
 from .ai_media_contract import MediaStageOutput,prepare_media_stage,validate_media_output
-from .ai_media_decode import DECODER_VERSION
+from .ai_media_decode import DECODER_VERSION,DecoderUnavailable
 from .ai_media_signals import VERSION as SIGNAL_VERSION
-from .ai_results import digest,_identity,commit_result,reuse_result
+from .ai_results import digest,_identity,commit_result,reuse_result,safe_validation_reason
 from .ai_costs import quantities,reserve_call,mark_submitted,release_unsubmitted,mark_ambiguous,settle_usage
 from .media_storage import StorageError,storage_configured
 from .processing_queue import _lock_task,settle_task
@@ -166,8 +166,12 @@ def execute_claimed_media(engine,settings,task_id,owner,*,client_factory=None,st
     try:
         kwargs={"storage_factory":storage_factory} if storage_factory is not None else {}
         pair=prepare_media_stage(engine,settings,task_id,owner,**kwargs)
+    except DecoderUnavailable as exc:
+        settle_task(engine,task_id,owner,success=False,retryable=False,reason=str(exc))
+        return "decoder_unavailable"
     except StorageError:
-        settle_task(engine,task_id,owner,success=False,retryable=True)
+        settle_task(engine,task_id,owner,success=False,retryable=True,
+            reason="Media storage or decoding operation failed")
         return "media_retry"
     if pair is None:
         return "blocked"
@@ -199,7 +203,7 @@ def execute_claimed_media(engine,settings,task_id,owner,*,client_factory=None,st
         if approval.provider==local_provider.PROVIDER:
             request_id,units,local_value=local_provider.run(settings,body,approval,rid,client_factory=client_factory)
         elif approval.provider==gemini_free_provider.PROVIDER:
-            request_id,units,local_value=gemini_free_provider.run(settings,body,approval,client_factory=client_factory)
+            request_id,units,local_value=gemini_free_provider.run(engine,settings,body,approval,rid,client_factory=client_factory)
         elif approval.provider==gemini_paid_provider.PROVIDER:
             request_id,units,local_value=gemini_paid_provider.run(settings,body,approval,client_factory=client_factory)
         else:
@@ -208,6 +212,8 @@ def execute_claimed_media(engine,settings,task_id,owner,*,client_factory=None,st
         event=settle_usage(engine,workspace,rid,provider_request_id=request_id,actual_units=units)
         if event is None:
             raise ValueError("Usage not confirmed")
+    except gemini_free_provider.Rejected as rejection:
+        return gemini_free_provider.record_rejection(engine,task_id,owner,rid,rejection)
     except Exception:
         mark_ambiguous(engine,workspace,rid)
         return "ambiguous"
@@ -217,6 +223,7 @@ def execute_claimed_media(engine,settings,task_id,owner,*,client_factory=None,st
         if commit_result(engine,identity,owner,output,cost_event_id=event,media_prepared=prepared):
             return "completed"
         return "stale"
-    except (ValueError,TypeError,KeyError,AttributeError):
-        settle_task(engine,task_id,owner,success=False,retryable=False)
+    except (ValueError,TypeError,KeyError,AttributeError) as exc:
+        settle_task(engine,task_id,owner,success=False,retryable=False,
+            reason=safe_validation_reason("media",exc))
         return "invalid_output"

@@ -17,6 +17,29 @@ from .processing_queue import _lock_task, settle_task, _authorized
 from .models import SocialConnection, Workspace
 
 HASH = re.compile(r"^[0-9a-f]{64}$")
+
+
+def safe_validation_reason(stage,exc):
+    """Return useful validation diagnostics without persisting model input or evidence."""
+    errors=getattr(exc,"errors",None)
+    if callable(errors):
+        try:
+            details=[]
+            for issue in errors(include_input=False)[:3]:
+                location=".".join(str(part) for part in issue.get("loc",())[:4]) or "result"
+                message=str(issue.get("msg","invalid"))[:100]
+                details.append(f"{location}: {message}")
+            if details:
+                return f"AI {stage} result rejected: " + "; ".join(details)
+        except Exception:
+            pass
+    if type(exc) is ValueError:
+        message=str(exc).strip()
+        if message and len(message)<=180:
+            return f"AI {stage} result rejected: {message}"
+    return f"AI {stage} result failed validation ({type(exc).__name__})"
+
+
 Label = Literal["safe","uncertain","bullying","harassment","sexual_harassment","threat",
                 "hate","body_shaming","intimidation","privacy_exposure","spam_scam","other"]
 

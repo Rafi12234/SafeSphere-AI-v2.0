@@ -4,6 +4,7 @@ One project quota shared by all credentials. No quota hopping, automatic retry
 after an uncertain dispatch, external files or user-selected endpoints.
 """
 import json,re,sqlite3,time
+from hashlib import sha256
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -32,6 +33,21 @@ def keys(s):
     if len(values)>100 or any(not valid_key(x) or x.upper().startswith(("YOUR_","REPLACE_","PLACEHOLDER","CHANGEME")) for x in values):
         raise Blocked("Invalid Gemini credential list")
     return values
+
+def project_keyring(s):
+    """Build stable internal scheduler slots from the configured API keys.
+
+    No Google project IDs are required. The operator configures one key per
+    independent project; a one-way key fingerprint identifies its local slot.
+    Raw credentials stay in memory and are never written to the database.
+    """
+    values=keys(s)
+    if len(values)>18:
+        raise Blocked("At most 18 independent Gemini API keys are supported")
+    return tuple(
+        ("key-" + sha256(value.encode("utf-8")).hexdigest()[:20], value)
+        for value in values
+    )
 
 def configured(s):
     return bool(s.gemini_demo_enabled and s.gemini_free_project_confirmed and keys(s)

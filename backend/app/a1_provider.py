@@ -12,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from . import local_provider,gemini_paid_provider,gemini_free_provider
 from .ai_text import TEXT_INSTRUCTION,NORMALIZER_VERSION,TextStageOutput,prepare_text_stage,validate_against_input
-from .ai_results import digest,commit_result,reuse_result,_identity
+from .ai_results import digest,commit_result,reuse_result,_identity,safe_validation_reason
 from .ai_costs import reserve_call,mark_submitted,release_unsubmitted,mark_ambiguous,settle_usage,quantities
 from .processing_queue import _lock_task,settle_task
 
@@ -250,7 +250,7 @@ def execute_claimed_text(engine,settings,task_id,owner,*,client_factory=None):
         if approval.provider==local_provider.PROVIDER:
             request_id,units,local_value=local_provider.run(settings,body,approval,reservation,client_factory=client_factory)
         elif approval.provider==gemini_free_provider.PROVIDER:
-            request_id,units,local_value=gemini_free_provider.run(settings,body,approval,client_factory=client_factory)
+            request_id,units,local_value=gemini_free_provider.run(engine,settings,body,approval,reservation,client_factory=client_factory)
         elif approval.provider==gemini_paid_provider.PROVIDER:
             request_id,units,local_value=gemini_paid_provider.run(settings,body,approval,client_factory=client_factory)
         else:
@@ -276,6 +276,7 @@ def execute_claimed_text(engine,settings,task_id,owner,*,client_factory=None):
         if commit_result(engine,identity,owner,output,cost_event_id=event,escalation=escalation):
             return "completed"
         return "stale"
-    except (ValueError,TypeError,KeyError,AttributeError):
-        settle_task(engine,task_id,owner,success=False,retryable=False)
+    except (ValueError,TypeError,KeyError,AttributeError) as exc:
+        settle_task(engine,task_id,owner,success=False,retryable=False,
+            reason=safe_validation_reason("text",exc))
         return "invalid_output"

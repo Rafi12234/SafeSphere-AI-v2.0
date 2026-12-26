@@ -1,3 +1,20 @@
+// Durable, read-only stage counters from the analysis worker queue.
+export type AnalysisStageProgress = {
+  stage: "text" | "image" | "gif" | "video" | "fusion" | "unknown_media";
+  provider: string | null;
+  model: string | null;
+  total: number;
+  processed: number;
+  succeeded: number;
+  reused: number;
+  partial: number;
+  failed: number;
+  unavailable: number;
+  running: number;
+  queued: number;
+  retry: number;
+};
+
 // Transitional preparation and read-only real-run progress. No synthetic or fake AI.
 export type AnalysisProgress = {
   job_id: string;
@@ -12,6 +29,7 @@ export type AnalysisProgress = {
   pages_fetched: number;
   outcomes: Record<"pending" | "analyzed" | "reused" | "partial" | "failed" | "unavailable" | "stale", number>;
   open_batches: {lane:"history" | "fresh"; page_number:number; member_count:number; pending:number}[];
+  stages?: AnalysisStageProgress[];
 };
 export type PostProgress = {
   saved_unique: number;

@@ -250,6 +250,10 @@ def process_one(engine,settings,workspace,job_id,pool,*,client_factory=None):
         raise ValueError("Unknown pool")
     if not configured(settings):
         return "disabled"
+    if pool in STAGES and local_provider.selected(settings)==gemini_free_provider.PROVIDER:
+        from .gemini_project_scheduler import project_pool_status
+        if project_pool_status(engine,settings)["available"]<=0:
+            return "idle"
     with Session(engine) as db:
         if not _run_ready(db,settings,workspace,job_id):
             return "blocked"

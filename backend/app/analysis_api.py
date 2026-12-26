@@ -121,24 +121,42 @@ def run_status(job_id:UUID,request:Request,db:SessionDep):
         progress=None
     from .hackathon_report_worker import status as report_status
     draft_reports=report_status(db,w,job_id) if get_settings().safesphere_profile=="hackathon" else None
+    settings=get_settings()
     free_trial=bool(db.execute(text("SELECT EXISTS(SELECT 1 FROM gemini_free_run_consents WHERE job_id=:j)"),{"j":job_id}).scalar_one())
+    worker_status=None
+    if settings.safesphere_profile=="hackathon" and settings.ai_real_scheduler_enabled:
+        worker_status=db.execute(text("""SELECT CASE
+            WHEN updated_at<=now()-interval '90 seconds' THEN 'offline'
+            ELSE state END
+            FROM ops_worker_heartbeats WHERE worker='hackathon_scheduler'
+            ORDER BY updated_at DESC LIMIT 1""")).scalar_one_or_none() or "offline"
     free_hold=None
-    if free_trial:
-        failure=db.execute(text("""SELECT t.last_error FROM processing_tasks t
-            JOIN analysis_batches b ON b.id=t.batch_id WHERE b.job_id=:j AND b.workspace_id=:w
-              AND t.status='dead' AND t.last_error LIKE 'Gemini %' ORDER BY t.finished_at DESC LIMIT 1"""),
-            {"j":job_id,"w":w}).scalar_one_or_none()
-        if failure:
-            free_hold=failure+". Check configuration and start a new run for failed comments."
+    gemini_projects=None
     if free_trial and run["status"]=="active":
-        from .hackathon_scheduler import free_quota_ready,cooldown
-        until=cooldown(db)
-        if until:free_hold="Gemini quota cooldown until "+until.isoformat()
-        elif not free_quota_ready(get_engine(),get_settings()):free_hold="Local daily free-call limit reached"
-        elif db.execute(text("""SELECT EXISTS(SELECT 1 FROM ai_cost_reservations r JOIN ai_price_catalog p ON p.id=r.price_id
-            JOIN model_registry m ON m.id=p.model_revision_id WHERE m.provider=\'gemini_free\' AND r.status=\'ambiguous\')""")).scalar_one():
-            free_hold="Gemini rejected or did not confirm a request; inspect provider quota and reconcile before resuming"
+        from .gemini_project_scheduler import project_pool_status
+        try:
+            gemini_projects=project_pool_status(get_engine(),settings)
+        except ValueError:
+            free_hold="Gemini API key list is invalid. Check GEMINI_API_KEY or GEMINI_API_KEYS."
+        except Exception:
+            free_hold="Gemini key availability could not be checked; queued analysis will resume automatically."
+        if not free_hold and gemini_projects and gemini_projects["available"] == 0:
+            busy=gemini_projects["busy"]
+            cooling=gemini_projects["cooling_down"]
+            disabled=gemini_projects["disabled"]
+            if busy and not cooling and not disabled:
+                free_hold=f"All {gemini_projects['configured']} Gemini API keys are busy. Waiting for a key to become available."
+            elif busy or cooling:
+                free_hold=f"No Gemini API key is ready ({busy} busy, {cooling} in provider quota cooldown)."
+                seconds=gemini_projects["next_available_seconds"]
+                if seconds is not None and cooling:
+                    free_hold+=f" Next key available in about {seconds} seconds."
+            elif disabled:
+                free_hold="All configured Gemini API keys are disabled or have lost project access."
+            else:
+                free_hold="No Gemini API key is currently available."
     return {"job_id":str(job_id),"status":run["status"],"progress":progress,"free_trial":free_trial,"free_hold":free_hold,
+        "worker_status":worker_status,"gemini_projects":gemini_projects,
         "budget":{k:str(v) for k,v in budget.items()} if budget else None,"can_manage":real_run._owner(db,w,actor),
         "draft_reports":draft_reports}
 
