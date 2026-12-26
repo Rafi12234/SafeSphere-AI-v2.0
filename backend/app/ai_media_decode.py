@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,7 +14,7 @@ from .ai_media_input import prepare_media_source,current_source,valid_source
 from .media_storage import StorageError
 from .ai_results import digest
 
-DECODER_VERSION="ss019-pillow13-ffmpeg-v1"
+DECODER_VERSION="ss019-pillow13-ffmpeg-portable-v2"
 MAX_FRAMES=16
 MAX_FRAME_BYTES=512_000
 MAX_AUDIO_BYTES=1_000_000
@@ -42,8 +43,10 @@ def _read(path,limit):
     return path.read_bytes()
 
 def decode(source,stream):
-    if sys.platform!="linux" or not valid_source(source):
-        raise StorageError("Unsupported decoder environment or source")
+    if not valid_source(source):
+        raise StorageError("Unsupported decoder source")
+    if source.kind=="video" and (not shutil.which("ffmpeg") or not shutil.which("ffprobe")):
+        raise StorageError("FFmpeg and FFprobe must be installed and available on PATH for video analysis")
     with tempfile.TemporaryDirectory(prefix="safesphere-a2-") as name:
         root=Path(name)
         hasher=hashlib.sha256()
@@ -56,14 +59,45 @@ def decode(source,stream):
                 dst.write(chunk);hasher.update(chunk);remaining-=len(chunk)
         if stream.read(1) or hasher.hexdigest()!=source.sha:
             raise StorageError("Decoder input integrity mismatch")
-        proc=subprocess.Popen([sys.executable,"-I",str(Path(__file__).with_name("media_decoder_child.py")),
-            source.kind,source.mime],cwd=root,env={"PATH":"/usr/bin:/bin","HOME":str(root),"LANG":"C.UTF-8"},
-            stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+        env={"PATH":os.environ.get("PATH",""),"HOME":str(root),"LANG":"C.UTF-8",
+             "TMP":str(root),"TEMP":str(root),"TMPDIR":str(root)}
+        if os.name=="nt":
+            for name in ("SYSTEMROOT","WINDIR","PATHEXT"):
+                if os.environ.get(name):
+                    env[name]=os.environ[name]
+        command=[sys.executable,"-I",str(Path(__file__).with_name("media_decoder_child.py")),
+                 source.kind,source.mime]
+        options={"cwd":root,"env":env,"stdin":subprocess.DEVNULL,
+                 "stdout":subprocess.DEVNULL,"stderr":subprocess.DEVNULL}
+        if os.name=="nt":
+            options["creationflags"]=getattr(subprocess,"CREATE_NEW_PROCESS_GROUP",0)
+        else:
+            options["start_new_session"]=True
+        try:
+            proc=subprocess.Popen(command,**options)
+        except OSError:
+            raise StorageError("Media decoder could not start") from None
         try:
             if proc.wait(timeout=65)!=0:
                 raise StorageError("Media decoder rejected input")
         except subprocess.TimeoutExpired:
-            os.killpg(proc.pid,signal.SIGKILL);proc.wait()
+            if os.name=="nt":
+                taskkill=shutil.which("taskkill")
+                if taskkill:
+                    try:
+                        subprocess.run([taskkill,"/F","/T","/PID",str(proc.pid)],
+                            stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                            check=False,timeout=5)
+                    except (OSError,subprocess.TimeoutExpired):
+                        pass
+                if proc.poll() is None:
+                    proc.kill()
+            else:
+                try:
+                    os.killpg(proc.pid,signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            proc.wait()
             raise StorageError("Media decoder deadline exceeded") from None
         try:
             manifest=json.loads(_read(root/"manifest.json",16384))

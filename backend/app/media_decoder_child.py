@@ -8,8 +8,12 @@ import json
 import math
 import os
 from pathlib import Path
-import resource
+import shutil
 import subprocess
+try:
+    import resource
+except ImportError:  # Windows has no POSIX rlimit module.
+    resource=None
 import sys
 import warnings
 
@@ -20,11 +24,16 @@ MAX_VIDEO_SECONDS=30
 MAX_JPEG=512_000
 
 def limits():
-    resource.setrlimit(resource.RLIMIT_CORE,(0,0))
-    resource.setrlimit(resource.RLIMIT_CPU,(40,40))
-    resource.setrlimit(resource.RLIMIT_AS,(768*1024*1024,768*1024*1024))
-    resource.setrlimit(resource.RLIMIT_FSIZE,(16*1024*1024,16*1024*1024))
-    resource.setrlimit(resource.RLIMIT_NOFILE,(64,64))
+    # POSIX rlimits add CPU/address-space/file-size caps on Linux. Windows
+    # still runs in a private subprocess with a parent wall-clock deadline,
+    # bounded input/output sizes and strict image/frame limits; this is not a
+    # substitute for the isolated worker container required in production.
+    if resource is not None:
+        resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+        resource.setrlimit(resource.RLIMIT_CPU,(40,40))
+        resource.setrlimit(resource.RLIMIT_AS,(768*1024*1024,768*1024*1024))
+        resource.setrlimit(resource.RLIMIT_FSIZE,(16*1024*1024,16*1024*1024))
+        resource.setrlimit(resource.RLIMIT_NOFILE,(64,64))
     os.umask(0o077)
 
 def pillow():
@@ -115,11 +124,15 @@ def run_command(args,root,stdout=None):
         return json.loads(data)
 
 def video(root,mime):
+    ffprobe=shutil.which("ffprobe")
+    ffmpeg=shutil.which("ffmpeg")
+    if not ffprobe or not ffmpeg:
+        raise ValueError("FFmpeg tools unavailable")
     container="mov" if mime=="video/mp4" else "matroska"
     source=["-protocol_whitelist","file,pipe","-f",container]
     if container=="mov":
         source+=["-enable_drefs","0","-use_absolute_path","0"]
-    probe=run_command(["/usr/bin/ffprobe","-v","error","-max_alloc","67108864",*source,
+    probe=run_command([ffprobe,"-v","error","-max_alloc","67108864",*source,
         "-show_entries","stream=index,codec_type,codec_name,width,height:format=duration",
         "-of","json","input"],root,stdout=True)
     streams=probe.get("streams",[])
@@ -141,7 +154,7 @@ def video(root,mime):
     interval=max(1.0,window/(MAX_FRAMES-1))
     # Sampling timestamps are nominal offsets on the FPS filter grid, not
     # verified original PTS. Never use these as exact evidence timestamps.
-    common=["/usr/bin/ffmpeg","-nostdin","-v","error","-max_alloc","67108864",
+    common=[ffmpeg,"-nostdin","-v","error","-max_alloc","67108864",
             "-threads","1",*source,"-i","input","-t",str(window)]
     run_command([*common,"-map","0:v:0","-an","-sn","-dn","-filter_threads","1",
         "-vf",f"fps=1/{interval:.6f},scale=1024:1024:force_original_aspect_ratio=decrease",

@@ -38,18 +38,39 @@ def cooldown(db):
           AND status IN ('retry','dead')""")).scalar_one()
 
 
-def free_quota_remaining(engine, settings):
-    if getattr(settings, "ai_real_provider", None) != "gemini_free":
-        return 2**31-1
+def pending_stage_work(engine, stages):
+    """Count currently claimable stage envelopes, grouped for fair parallel dispatch."""
+    if not stages:
+        return []
     with Session(engine) as db:
-        used=db.execute(text("""SELECT count(*) FROM ai_cost_reservations r JOIN ai_price_catalog p ON p.id=r.price_id
-            JOIN model_registry m ON m.id=p.model_revision_id WHERE m.provider='gemini_free' AND r.submitted_at >=
-            date_trunc('day',now() AT TIME ZONE 'America/Los_Angeles') AT TIME ZONE 'America/Los_Angeles'""")).scalar_one()
-    return max(0,settings.gemini_free_max_requests_per_day-int(used))
-
-
-def free_quota_ready(engine, settings):
-    return free_quota_remaining(engine, settings) > 0
+        rows=db.execute(text("""SELECT t.workspace_id,b.job_id,t.pool,count(*) AS pending,
+                min(t.available_at) AS oldest_available
+            FROM processing_tasks t
+            JOIN analysis_batches b ON b.id=t.batch_id
+            JOIN analysis_runs r ON r.job_id=b.job_id
+            JOIN comment_ingestion_jobs j ON j.id=b.job_id
+            JOIN analysis_run_models m ON m.job_id=r.job_id AND m.stage=t.pool
+            JOIN ai_workspace_budgets w ON w.workspace_id=t.workspace_id
+            JOIN ai_run_budgets rb ON rb.workspace_id=t.workspace_id AND rb.job_id=r.job_id
+            WHERE t.pool=ANY(:stages) AND b.status='open' AND r.profile='real'
+              AND r.status='active' AND r.budget_approved
+              AND w.cap_usd>=w.spent_usd+w.reserved_usd
+              AND rb.cap_usd>=rb.spent_usd+rb.reserved_usd
+              AND (b.lane='fresh' OR j.status='awaiting_analysis')
+              AND ((t.status IN ('pending','retry') AND t.available_at<=now())
+                   OR (t.status='running' AND t.lease_until<now()))
+              AND NOT EXISTS(SELECT 1 FROM ai_cost_reservations cr WHERE cr.task_id=t.id
+                  AND cr.status IN ('reserved','submitted','ambiguous','settled'))
+              AND (t.pool='text' OR NOT EXISTS(
+                  SELECT 1 FROM comment_media cm
+                  WHERE cm.comment_id=t.comment_id AND cm.content_version=t.content_version
+                    AND cm.workspace_id=t.workspace_id AND cm.connection_id=t.connection_id
+                    AND cm.post_id=t.post_id AND cm.capture_status IN ('pending','running','retry')
+                    AND NOT (cm.retention_until IS NOT NULL AND cm.retention_until<=now())))
+            GROUP BY t.workspace_id,b.job_id,t.pool
+            ORDER BY min(t.available_at),b.job_id,t.pool"""),
+            {"stages":list(stages)}).mappings().all()
+    return [dict(row) for row in rows]
 
 
 def _run_pool(engine,settings,cursors,pool,page,worker,counts):
@@ -68,49 +89,49 @@ def _run_pool(engine,settings,cursors,pool,page,worker,counts):
     return result
 
 
-def cycle(engine, settings, cursors, *, page=run_page, worker=process_one, ready=provider_ready):
-    """Advance durable queues; free Gemini stages fan out only across free project slots."""
+def cycle(engine, settings, cursors, *, page=run_page, worker=process_one, ready=provider_ready, backlog=None):
+    """Advance queues; one worker per ready Gemini project, across all comment stages."""
     counts={}
     offset=cursors.get("_stage_offset",0)
     allowed=enabled_stages(settings)
     stages=allowed[offset:]+allowed[:offset]
 
-    # History and fresh-event routing must finish before their AI stage tasks are selected.
-    if getattr(settings,"ai_real_provider",None)=="gemini_free" and len(allowed)>1:
+    if getattr(settings,"ai_real_provider",None)=="gemini_free":
         for pool in ("history","fresh"):
             _run_pool(engine,settings,cursors,pool,page,worker,counts)
         from .gemini_project_scheduler import project_pool_status
         try:
             pool_state=project_pool_status(engine,settings)
         except ValueError:
-            LOG.error("Gemini project keyring configuration is invalid; analysis remains queued")
+            LOG.error("Gemini API keyring configuration is invalid; analysis remains queued")
             pool_state={"available":0}
-        remaining=free_quota_remaining(engine,settings)
-        dispatch_limit=min(
-            max(1,settings.gemini_free_max_concurrent_projects),
-            pool_state["available"],remaining,len(stages))
+        work=(backlog or pending_stage_work)(engine,stages)
+        pending=[{**item,"remaining":int(item["pending"])} for item in work]
+        dispatch_limit=min(pool_state["available"],sum(item["remaining"] for item in pending))
         stage_jobs=[]
-        for pool in stages:
-            if len(stage_jobs)>=dispatch_limit:
+        # Round-robin across jobs and modality queues, then fill remaining
+        # slots from any queue with work. Repeated job/stage entries are safe:
+        # claim locks serialize only the short candidate+lease operation.
+        while len(stage_jobs)<dispatch_limit:
+            added=False
+            for item in pending:
+                if item["remaining"]<=0:
+                    continue
+                stage_jobs.append((item["pool"],item["workspace_id"],item["job_id"]))
+                item["remaining"]-=1
+                added=True
+                if len(stage_jobs)>=dispatch_limit:
+                    break
+            if not added:
                 break
-            rows=page(engine,cursors.get(pool),limit=1)
-            if not rows:
-                cursors[pool]=None
-                continue
-            workspace,job=rows[0]
-            cursors[pool]=job
-            stage_jobs.append((pool,workspace,job))
         if stage_jobs:
-            # Advance fairly even when an earlier stage is idle or blocked.
             cursors["_stage_offset"]=(allowed.index(stage_jobs[-1][0])+1)%len(allowed)
-            # PostgreSQL project-row locks ensure concurrent calls receive different
-            # projects. A project has at most one in-flight provider request.
             with ThreadPoolExecutor(max_workers=len(stage_jobs),thread_name_prefix="safesphere-gemini") as executor:
                 futures={executor.submit(worker,engine,settings,w,j,pool):pool
                          for pool,w,j in stage_jobs}
-                pending=set(futures)
-                while pending:
-                    done,pending=wait(pending,timeout=15,return_when=FIRST_COMPLETED)
+                pending_futures=set(futures)
+                while pending_futures:
+                    done,pending_futures=wait(pending_futures,timeout=15,return_when=FIRST_COMPLETED)
                     if not done:
                         try:
                             from .ops import heartbeat
@@ -131,29 +152,22 @@ def cycle(engine, settings, cursors, *, page=run_page, worker=process_one, ready
                         heartbeat(engine,settings,"hackathon_scheduler")
                     except Exception:
                         LOG.warning("Scheduler heartbeat refresh failed during Gemini analysis")
-        _run_pool(engine,settings,cursors,"fusion",page,worker,counts)
+        if len(allowed)>1:
+            _run_pool(engine,settings,cursors,"fusion",page,worker,counts)
         return counts
 
     pools=("history","text") if allowed==("text",) else ("history","fresh",*stages,"fusion")
     for pool in pools:
         project_available=True
-        if pool in STAGES and getattr(settings,"ai_real_provider",None)=="gemini_free":
-            from .gemini_project_scheduler import project_pool_status
-            try:
-                project_available=project_pool_status(engine,settings)["available"]>0
-            except ValueError:
-                LOG.error("Gemini project keyring configuration is invalid; analysis remains queued")
-                project_available=False
-        elif pool in STAGES:
+        if pool in STAGES:
             project_available=ready(engine,settings.gemini_paid_min_interval_seconds)
-        if pool in STAGES and (not project_available or not free_quota_ready(engine,settings)):
+        if pool in STAGES and not project_available:
             counts["provider_hold"]=counts.get("provider_hold",0)+1
             continue
         result=_run_pool(engine,settings,cursors,pool,page,worker,counts)
         if pool in STAGES and result not in (None,"idle","blocked","disabled"):
             cursors["_stage_offset"]=(allowed.index(pool)+1)%len(allowed)
     return counts
-
 
 def runtime_cycle(engine, settings, cursors):
     """Run every hackathon queue sequentially inside the API process."""

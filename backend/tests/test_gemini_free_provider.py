@@ -9,7 +9,7 @@ def settings():
     return apply_profile(Settings(_env_file=None,database_url="postgresql://fixture",jwt_secret="x"*32,
         safesphere_profile="hackathon",ai_real_provider="gemini_free",gemini_free_real_content_enabled=True,
         gemini_api_key="A"*32+","+"B"*32,
-        gemini_free_project_min_interval_seconds=4,ai_a2_decoder_isolation_approved=True,
+        ai_a2_decoder_isolation_approved=True,
         gemini_model="gemini-test",gemini_expected_model_version="gemini-test-001"))
 
 def test_free_profile_and_real_comment_projection(monkeypatch):
@@ -149,3 +149,87 @@ def test_registered_keys_are_not_upserted_by_dispatcher():
     scheduler._sync_projects(ExistingSlots(), entries)
     assert len(calls) == 2
     assert "skip locked" in calls[1]
+
+
+def test_quota_failure_falls_back_to_another_project_immediately(monkeypatch):
+    from app import gemini_project_scheduler
+    s=settings()
+    first,second=gemini_project_scheduler.keyring(s)
+    excluded_seen=[]
+    def claim(engine,settings,reservation,excluded=()):
+        excluded_seen.append(tuple(excluded))
+        return next((entry for entry in (first,second) if entry[0] not in excluded),None)
+    monkeypatch.setattr(gemini_project_scheduler,"claim_project",claim)
+    cooled=[]
+    released=[]
+    monkeypatch.setattr(gemini_project_scheduler,"cool_project",
+        lambda engine,project,reservation,delay:cooled.append((project,delay)))
+    monkeypatch.setattr(gemini_project_scheduler,"release_project",
+        lambda engine,project,reservation:released.append(project))
+    ident=str(uuid4())
+    data={"comment_id":ident,"content_version":2,"text":"A rude comment"}
+    body={"model":"gemini-test","input":[{"role":"system","content":"Classify"},
+        {"role":"user","content":json.dumps(data)}],"tools":[],"store":False,"stream":False,
+        "max_output_tokens":2048,"text":{"format":{"schema":{"type":"object"}}}}
+    approval=SimpleNamespace(provider="gemini_free",revision="gemini-test-001",
+        max_input_tokens=65536,max_output_tokens=2048)
+    used=[]
+    def handler(req):
+        key=req.headers["x-goog-api-key"];used.append(key)
+        if key==first[1]:
+            return httpx.Response(429,headers={"Retry-After":"2"})
+        output=json.loads(json.loads(req.content.decode())["contents"][0]["parts"][0]["text"])
+        return httpx.Response(200,json={"modelVersion":"gemini-test-001","responseId":"fallback-receipt",
+            "usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":4,"totalTokenCount":14},
+            "candidates":[{"finishReason":"STOP","content":{"parts":[{"text":json.dumps(output)}]}}]})
+    rid,units,result=g.run(object(),s,body,approval,uuid4(),
+        client_factory=lambda:httpx.Client(transport=httpx.MockTransport(handler)))
+    assert rid=="fallback-receipt" and result["comment_id"]==ident
+    assert used==[first[1],second[1]]
+    assert cooled==[(first[0],2)]
+    assert released==[second[0]]
+    assert excluded_seen[1]==(first[0],)
+
+
+def test_invalid_key_falls_back_to_another_project(monkeypatch):
+    from app import gemini_project_scheduler
+    s=settings()
+    first,second=gemini_project_scheduler.keyring(s)
+    def claim(engine,settings,reservation,excluded=()):
+        return next((entry for entry in (first,second) if entry[0] not in excluded),None)
+    monkeypatch.setattr(gemini_project_scheduler,"claim_project",claim)
+    disabled=[]
+    released=[]
+    monkeypatch.setattr(gemini_project_scheduler,"disable_project",
+        lambda engine,project,reservation,reason:disabled.append(project))
+    monkeypatch.setattr(gemini_project_scheduler,"release_project",
+        lambda engine,project,reservation:released.append(project))
+    ident=str(uuid4())
+    data={"comment_id":ident,"content_version":2,"text":"A rude comment"}
+    body={"model":"gemini-test","input":[{"role":"system","content":"Classify"},
+        {"role":"user","content":json.dumps(data)}],"tools":[],"store":False,"stream":False,
+        "max_output_tokens":2048,"text":{"format":{"schema":{"type":"object"}}}}
+    approval=SimpleNamespace(provider="gemini_free",revision="gemini-test-001",
+        max_input_tokens=65536,max_output_tokens=2048)
+    used=[]
+    def handler(req):
+        key=req.headers["x-goog-api-key"];used.append(key)
+        if key==first[1]:
+            return httpx.Response(401,json={"error":{"status":"UNAUTHENTICATED"}})
+        output=json.loads(json.loads(req.content.decode())["contents"][0]["parts"][0]["text"])
+        return httpx.Response(200,json={"modelVersion":"gemini-test-001","responseId":"invalid-key-fallback",
+            "usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":4,"totalTokenCount":14},
+            "candidates":[{"finishReason":"STOP","content":{"parts":[{"text":json.dumps(output)}]}}]})
+    rid,units,result=g.run(object(),s,body,approval,uuid4(),
+        client_factory=lambda:httpx.Client(transport=httpx.MockTransport(handler)))
+    assert rid=="invalid-key-fallback" and result["comment_id"]==ident
+    assert used==[first[1],second[1]]
+    assert disabled==[first[0]]
+    assert released==[second[0]]
+
+
+def test_keyring_accepts_eighteen_independent_projects():
+    s=settings().model_copy(update={"gemini_api_key":",".join("K"*20+str(i).zfill(4) for i in range(18))})
+    slots=g.project_keyring(s)
+    assert len(slots)==18
+    assert len({slot for slot,_ in slots})==18

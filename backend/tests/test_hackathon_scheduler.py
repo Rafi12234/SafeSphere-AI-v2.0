@@ -107,64 +107,58 @@ def test_hackathon_text_only_runtime_skips_media_and_unconfigured_ai(monkeypatch
 
 
 
-def test_free_quota_ready_uses_postgres_compatible_count_star(monkeypatch):
-    class Result:
-        def scalar_one(self):
-            return 0
-
-    class FakeSession:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-        def execute(self, statement, params=None):
-            sql = "".join(str(statement).lower().split())
-            assert "selectcount(*)" in sql
-            assert params in (None,{})
-            return Result()
-
-    settings = SimpleNamespace(
-        ai_real_provider="gemini_free",
-        gemini_free_max_requests_per_day=20,
-    )
-    monkeypatch.setattr(hackathon_scheduler, "Session", lambda engine: FakeSession())
-    monkeypatch.setattr(hackathon_scheduler, "cooldown", lambda db: None)
-
-    assert hackathon_scheduler.free_quota_ready(object(), settings) is True
-
-
-def test_free_scheduler_uses_available_project_slots_not_global_provider_cooldown(monkeypatch):
+def test_free_scheduler_dispatches_all_eighteen_available_projects(monkeypatch):
     from app import gemini_project_scheduler
     settings=SimpleNamespace(safesphere_profile="hackathon",ai_real_provider="gemini_free",
-        gemini_free_text_only=False,gemini_free_project_min_interval_seconds=4,
-        gemini_free_max_concurrent_projects=2,gemini_free_max_requests_per_day=20)
+        gemini_free_text_only=False)
     monkeypatch.setattr(gemini_project_scheduler,"project_pool_status",
-        lambda *a:{"available":2,"configured":2,"busy":0,"cooling_down":0,"disabled":0,"next_available_seconds":None})
-    monkeypatch.setattr(hackathon_scheduler,"free_quota_remaining",lambda *a:2)
+        lambda *a:{"available":18,"configured":18,"busy":0,"cooling_down":0,"disabled":0,"next_available_seconds":None})
     order=[]
     lock=threading.Lock()
-    barrier=threading.Barrier(2)
+    barrier=threading.Barrier(18)
     active=0
     maximum=0
     def page(engine,after,limit):
         return [("workspace","job")] if after is None else []
+    def backlog(engine,stages):
+        assert stages==tuple(STAGES)
+        return [{"pool":"text","workspace_id":"workspace","job_id":"job","pending":18}]
     def worker(engine,settings,workspace,job,pool):
         nonlocal active,maximum
         if pool in STAGES:
             with lock:
                 active+=1
                 maximum=max(maximum,active)
-            barrier.wait(timeout=3)
+            barrier.wait(timeout=5)
             with lock:
                 active-=1
         order.append(pool)
         return "completed"
-    counts=cycle(None,settings,{},page=page,worker=worker,
-        ready=lambda *a:pytest.fail("free Gemini must not use the global provider interval"))
+    counts=cycle(None,settings,{},page=page,worker=worker,backlog=backlog,
+        ready=lambda *a:pytest.fail("Free Gemini must use per-project availability, not the paid-provider gate"))
     assert order[:2]==["history","fresh"]
     assert order[-1]=="fusion"
-    assert len([pool for pool in order if pool in STAGES])==2
-    assert maximum==2
-    assert counts=={"completed":5}
+    assert order.count("text")==18
+    assert maximum==18 and active==0
+    assert counts=={"completed":21}
+
+
+def test_free_scheduler_dispatches_nothing_when_all_projects_are_busy(monkeypatch):
+    from app import gemini_project_scheduler
+    settings=SimpleNamespace(safesphere_profile="hackathon",ai_real_provider="gemini_free",
+        gemini_free_text_only=False)
+    monkeypatch.setattr(gemini_project_scheduler,"project_pool_status",
+        lambda *a:{"available":0,"configured":18,"busy":18,"cooling_down":0,"disabled":0,"next_available_seconds":None})
+    order=[]
+    def page(engine,after,limit):
+        return [("workspace","job")] if after is None else []
+    def backlog(engine,stages):
+        return [{"pool":"text","workspace_id":"workspace","job_id":"job","pending":18}]
+    def worker(engine,settings,workspace,job,pool):
+        order.append(pool)
+        return "completed"
+    counts=cycle(None,settings,{},page=page,worker=worker,backlog=backlog,
+        ready=lambda *a:pytest.fail("Free Gemini must not use the paid-provider gate"))
+    assert order==["history","fresh","fusion"]
+    assert not any(pool in STAGES for pool in order)
+    assert counts=={"completed":3}

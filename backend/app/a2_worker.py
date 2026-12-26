@@ -2,6 +2,7 @@
 import argparse
 import json
 import logging
+import threading
 import time
 from types import SimpleNamespace
 from uuid import UUID
@@ -19,6 +20,8 @@ RELATIONS=(
     "SELECT workspace_id,connection_id,approved_by,expires_at FROM ai_media_transfer_approvals LIMIT 0",
     "SELECT id,asset_id,content_version,capture_status,retention_until FROM comment_media LIMIT 0",
 )
+
+_MEDIA_CLAIM_LOCK=threading.Lock()
 
 def readiness(engine,settings):
     report=a1_readiness(engine,settings)
@@ -70,11 +73,14 @@ def process_one_media_stage(engine,settings,workspace,job,pool,*,client_factory=
         raise ValueError("Invalid media pool")
     if not configured(settings):
         return "disabled"
-    with Session(engine) as db:
-        ident=candidate(db,workspace,job,pool,settings)
-    if ident is None:
-        return "idle"
-    task=claim_task(engine,pool,workspace_id=workspace,job_id=job,task_id=ident,real_only=True,lease_seconds=600)
+    # Repeated workers for one modality must claim distinct comments. The lock
+    # covers only the short candidate+lease operation, never decoding or Gemini.
+    with _MEDIA_CLAIM_LOCK:
+        with Session(engine) as db:
+            ident=candidate(db,workspace,job,pool,settings)
+        if ident is None:
+            return "idle"
+        task=claim_task(engine,pool,workspace_id=workspace,job_id=job,task_id=ident,real_only=True,lease_seconds=600)
     if task is None:
         return "idle"
     outcome=execute_claimed_media(engine,settings,task["id"],task["lease_owner"],

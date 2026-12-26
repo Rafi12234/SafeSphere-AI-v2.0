@@ -274,70 +274,101 @@ def run(engine,s,body,approval,reservation_id,*,client_factory=None):
         )
     payload=g.request(projected)
     from . import gemini_project_scheduler as project_scheduler
-    claimed=project_scheduler.claim_project(engine,s,reservation_id)
-    if claimed is None:
-        raise Rejected(429,retry_after="1",reason="All configured Gemini project slots are busy or cooling down")
-    project_id,api_key=claimed
     factory=client_factory or (lambda:httpx.Client(timeout=httpx.Timeout(120,connect=5),follow_redirects=False,trust_env=False))
-    response_received=False
-    project_released=False
-    try:
-        with factory() as client:
-            with client.stream("POST",g.ROOT+s.gemini_model+":generateContent",json=payload,
-                headers={"x-goog-api-key":api_key}) as response:
-                status=response.status_code
-                retry_after=response.headers.get("Retry-After")
-                buf=bytearray()
-                for chunk in response.iter_bytes():
-                    if len(buf)+len(chunk)>g.MAX_RESPONSE:
-                        raise ValueError("Gemini response too large")
-                    buf.extend(chunk)
-        response_received=True
-        if status != 200:
-            if status >= 500 or status in (408,425):
-                project_scheduler.release_project(engine,project_id,reservation_id)
-                project_released=True
-                raise ValueError("Gemini response was not confirmed")
-            try:
-                error_body=json.loads(buf,object_pairs_hook=g.unique) if buf else {}
-            except (ValueError,TypeError):
-                error_body={}
-            invalid=g.explicitly_invalid_key(error_body)
-            rejection=Rejected(status,retry_after,invalid,error_body)
-            if rejection.retryable:
-                project_scheduler.cool_project(engine,project_id,reservation_id,rejection.delay)
-            elif rejection.disable_project:
-                project_scheduler.disable_project(engine,project_id,reservation_id,rejection.reason)
-            else:
-                project_scheduler.release_project(engine,project_id,reservation_id)
-            project_released=True
-            raise rejection
+    project_count=len(project_scheduler.keyring(s))
+    attempted=set()
+    last_rejection=None
 
-        # The HTTP request has finished. Free this project's in-flight slot
-        # before parsing the response, while retaining the cost reservation.
-        project_scheduler.release_project(engine,project_id,reservation_id)
-        project_released=True
-        ident,usage,value=g.decode(json.loads(buf,object_pairs_hook=g.unique),approval.revision)
-        units={"input_tokens":usage["input_tokens"],"cached_input_tokens":usage["cached_input_tokens"],
-               "output_tokens":usage["output_tokens"]+usage["reasoning_tokens"]}
-        if units["input_tokens"]+units["cached_input_tokens"]>approval.max_input_tokens or units["output_tokens"]>approval.max_output_tokens:
-            raise ValueError("Usage exceeds local bound")
+    # A confirmed quota/auth rejection belongs to one project, not the whole
+    # keyring. Cool or disable that project, then immediately try another one.
+    # Ambiguous transport/5xx outcomes never fail over because Gemini may have
+    # processed the request already.
+    while len(attempted)<project_count:
+        claimed=project_scheduler.claim_project(engine,s,reservation_id,tuple(attempted))
+        if claimed is None:
+            break
+        project_id,api_key=claimed
+        if project_id in attempted:
+            break
+        attempted.add(project_id)
+        response_received=False
+        project_released=False
         try:
-            value=restore(value)
-            # Do not accept a complete verdict when withheld context was needed.
-            if value.get("context_required") and (value.get("coverage")!="partial" or value.get("requires_review") is not True):
-                value=None
-            if isinstance(projected["input"][1]["content"],list) and (value is not None and (value.get("coverage")!="partial" or value.get("requires_review") is not True)):
-                value=None
-        except (ValueError,TypeError,KeyError,AttributeError):
-            value=None
-        return ident,units,value
-    except Rejected:
-        raise
-    except Exception:
-        # If a complete HTTP response was received, the provider is no longer
-        # processing this project. If transport ended ambiguously, keep the
-        # project slot fenced until an operator reconciles the reservation.
-        if response_received and not project_released:
+            with factory() as client:
+                with client.stream("POST",g.ROOT+s.gemini_model+":generateContent",json=payload,
+                    headers={"x-goog-api-key":api_key}) as response:
+                    status=response.status_code
+                    retry_after=response.headers.get("Retry-After")
+                    buf=bytearray()
+                    for chunk in response.iter_bytes():
+                        if len(buf)+len(chunk)>g.MAX_RESPONSE:
+                            raise ValueError("Gemini response too large")
+                        buf.extend(chunk)
+            response_received=True
+            if status != 200:
+                if status >= 500 or status in (408,425):
+                    project_scheduler.release_project(engine,project_id,reservation_id)
+                    project_released=True
+                    raise ValueError("Gemini response was not confirmed")
+                try:
+                    error_body=json.loads(buf,object_pairs_hook=g.unique) if buf else {}
+                except (ValueError,TypeError):
+                    error_body={}
+                rejection=Rejected(status,retry_after,g.explicitly_invalid_key(error_body),error_body)
+                if rejection.retryable:
+                    project_scheduler.cool_project(engine,project_id,reservation_id,rejection.delay)
+                elif rejection.disable_project:
+                    project_scheduler.disable_project(engine,project_id,reservation_id,rejection.reason)
+                else:
+                    project_scheduler.release_project(engine,project_id,reservation_id)
+                project_released=True
+                if rejection.retryable or rejection.disable_project:
+                    last_rejection=rejection
+                    continue
+                raise rejection
+
+            # Free the project as soon as its HTTP request finishes. Parsing and
+            # result persistence do not occupy the API key's in-flight slot.
             project_scheduler.release_project(engine,project_id,reservation_id)
-        raise
+            project_released=True
+            ident,usage,value=g.decode(json.loads(buf,object_pairs_hook=g.unique),approval.revision)
+            units={"input_tokens":usage["input_tokens"],"cached_input_tokens":usage["cached_input_tokens"],
+                   "output_tokens":usage["output_tokens"]+usage["reasoning_tokens"]}
+            if units["input_tokens"]+units["cached_input_tokens"]>approval.max_input_tokens or units["output_tokens"]>approval.max_output_tokens:
+                raise ValueError("Usage exceeds local bound")
+            try:
+                value=restore(value)
+                if value.get("context_required") and (value.get("coverage")!="partial" or value.get("requires_review") is not True):
+                    value=None
+                if isinstance(projected["input"][1]["content"],list) and (value is not None and (value.get("coverage")!="partial" or value.get("requires_review") is not True)):
+                    value=None
+            except (ValueError,TypeError,KeyError,AttributeError):
+                value=None
+            return ident,units,value
+        except Rejected:
+            raise
+        except Exception:
+            if response_received and not project_released:
+                project_scheduler.release_project(engine,project_id,reservation_id)
+            raise
+
+    # No eligible untried key remains. Busy projects wait for a free slot;
+    # quota-limited projects are retried after their provider-specified delay.
+    try:
+        state=project_scheduler.project_pool_status(engine,s)
+    except Exception:
+        state={}
+    configured=state.get("configured",project_count)
+    if configured and state.get("disabled",0)>=configured:
+        raise Rejected(403,invalid_key=True,reason="All configured Gemini API keys are disabled")
+    if last_rejection and last_rejection.retryable:
+        raise Rejected(429,retry_after=str(last_rejection.delay),
+            reason="All eligible Gemini projects reached quota; the task is queued for retry")
+    if attempted and state.get("available",0)>0:
+        raise Rejected(429,retry_after="1",
+            reason="All currently available Gemini keys were already tried; retrying with the least-recently-used key")
+    if state.get("busy",0) or state.get("cooling_down",0):
+        raise Rejected(429,retry_after="1",reason="All Gemini API keys are busy or cooling down")
+    if last_rejection and last_rejection.disable_project:
+        raise Rejected(403,invalid_key=True,reason="No usable Gemini API key remains")
+    raise Rejected(429,retry_after="1",reason="No Gemini API key is currently available")

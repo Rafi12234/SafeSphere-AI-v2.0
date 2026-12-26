@@ -2,16 +2,13 @@
 from io import BytesIO
 from hashlib import sha256
 from uuid import uuid4
-import sys
-from pathlib import Path
+import shutil
 import subprocess
 import pytest
 from PIL import Image
 from app.ai_media_input import MediaSource
 from app.ai_media_decode import decode
 from app.media_storage import object_key,StorageError
-
-pytestmark=pytest.mark.skipif(sys.platform!="linux",reason="Linux bounded decoder")
 
 def source(kind,mime,data):
     w,c,a=uuid4(),uuid4(),uuid4()
@@ -42,10 +39,11 @@ def test_gif_caps_and_corrupt_file():
     with pytest.raises(StorageError):
         decode(source("gif","image/gif",bad),BytesIO(bad))
 
-@pytest.mark.skipif(not Path("/usr/bin/ffmpeg").is_file(),reason="FFmpeg system dependency")
+@pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"),reason="FFmpeg/FFprobe system dependency")
 def test_video_sampling_and_audio(tmp_path):
     path=tmp_path/"sample.mp4"
-    subprocess.run(["/usr/bin/ffmpeg","-v","error","-f","lavfi","-i","color=c=blue:s=64x64:r=8",
+    ffmpeg=shutil.which("ffmpeg")
+    subprocess.run([ffmpeg,"-v","error","-f","lavfi","-i","color=c=blue:s=64x64:r=8",
         "-f","lavfi","-i","sine=frequency=440:sample_rate=16000","-t","3","-c:v","libx264",
         "-threads","1","-c:a","aac",str(path)],check=True,timeout=20)
     data=path.read_bytes()
