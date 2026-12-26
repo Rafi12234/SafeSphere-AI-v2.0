@@ -879,6 +879,11 @@ def test_ss046_outbox_dispatch_leases_and_retry(monkeypatch):
     assert claim_task(engine,"image",workspace_id=workspace) is None
     first=claim_task(engine,"route",workspace_id=workspace)
     assert first and renew_task(engine,first["id"],first["lease_owner"])
+    with Session(engine) as db:
+        lease=db.execute(text("""SELECT lease_until>now() AS live,
+            lease_until<=now()+interval '121 seconds' AS bounded
+            FROM processing_tasks WHERE id=:id"""),{"id":first["id"]}).one()
+        assert lease.live and lease.bounded
     assert claim_task(engine,"route",workspace_id=workspace) is None
     with Session(engine) as db:
         db.execute(text("UPDATE processing_tasks SET lease_until=now()-interval '1 second' WHERE id=:id"),{"id":first["id"]})
