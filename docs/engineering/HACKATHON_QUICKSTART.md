@@ -6,7 +6,7 @@ This is the one local workflow for demonstrating a real Facebook Page, stored co
 
 1. Connect an authorized Facebook Page and display its posts.
 2. Fetch the selected post's full available comment history using Graph API pagination. Text and comment metadata are stored in Neon. Supported image, GIF and video files are captured separately and stored as private authenticated Cloudinary assets.
-3. After the owner reviews the stored content and confirms the trial, the local project-aware scheduler analyzes saved text and retained media with Gemini, dispatching independent stages concurrently across available projects.
+3. After the owner reviews the stored content and confirms the trial, the local key-rotation scheduler analyzes saved text and retained media with Gemini, dispatching independent stages concurrently across available API keys.
 4. Incident candidates are grouped. The report worker creates private PDF drafts from current retained evidence.
 5. The owner reviews each draft and can approve, request corrections or reject it.
 6. Only an approved latest report can be packaged and emailed to the configured personal Gmail test inbox after a separate explicit confirmation.
@@ -56,7 +56,7 @@ Copy `backend/.env.example` to `backend/.env`. Fill in:
 - Your dedicated Neon PostgreSQL URL and a random `JWT_SECRET` of at least 32 characters.
 - The existing Facebook App ID, App Secret, Login Configuration ID and token-encryption key. Set the Meta redirect URI to `http://localhost:3000/api/facebook/callback`.
 - Cloudinary cloud name, API key and API secret. The hackathon profile selects private Cloudinary storage automatically.
-- Comma-separated Gemini API keys and the matching Google project IDs in the same order. Each project ID must be distinct and must actually own the corresponding API key.
+- Comma-separated Gemini API keys in `GEMINI_API_KEY`. The scheduler rotates keys automatically; no project IDs or separate per-key configuration are needed. Use one key from each independent Google project if you want independent quota capacity.
 - A Gmail sender address and Gmail App Password. Set `CYBERCRIME_EMAIL` to your personal Gmail test inbox. Use a 16-character Gmail App Password, not your normal Gmail password. Do not commit your real `.env`.
 
 For the full multimodal stored-content trial, set these values only after reviewing the terms, permissions and decoder environment:
@@ -71,7 +71,7 @@ GEMINI_EXPECTED_MODEL_VERSION=gemini-3.5-flash-lite
 AI_A2_DECODER_ISOLATION_APPROVED=true
 ```
 
-Use the exact model ID available to your project. `GEMINI_EXPECTED_MODEL_VERSION` must match the exact `modelVersion` returned by a successful Gemini request; change it if the provider returns a different version. Keep the request/day cap at or below the actual quota shown for your project. The local scheduler assigns separate queued tasks to the least-recently-used available project. It never retries a rate-limited task immediately on another project's key to evade that project's quota. The dashboard shows how many configured projects are ready, active, cooling down or unavailable.
+Use the exact model ID available to your project. `GEMINI_EXPECTED_MODEL_VERSION` must match the exact `modelVersion` returned by a successful Gemini request; change it if the provider returns a different version. Keep the request/day cap at or below the actual quota shown for your project. The local scheduler assigns separate queued tasks to the least-recently-used available API key. It never retries a rate-limited task immediately on another project's key to evade that project's quota. The dashboard shows how many configured API keys are ready, active, cooling down or unavailable.
 
 The text-only mode is not this demo: it disables media capture and email. Do not set `GEMINI_FREE_TEXT_ONLY=true`.
 
