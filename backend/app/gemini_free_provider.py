@@ -245,7 +245,7 @@ def record_rejection(engine, task_id, owner, reservation, rejection):
     from .processing_queue import settle_task
 
     def release(db, task):
-        # Keep submitted_at for daily accounting. Never release paid or ambiguous work.
+        # Preserve the submission audit trail; rejected zero-cost calls are not charged.
         changed = db.execute(text("""UPDATE ai_cost_reservations r SET status='released',finished_at=now()
             FROM ai_price_catalog p JOIN model_registry m ON m.id=p.model_revision_id
             WHERE r.price_id=p.id AND m.provider='gemini_free' AND r.reserved_usd=0
