@@ -192,8 +192,31 @@ def project_content(body):
     raw=json.dumps(data,ensure_ascii=False,separators=(",",":"))
     if isinstance(content,str):b["input"][1]["content"]=raw
     else:content[0]["text"]=raw
-    b["input"][0]["content"]+=" Only the comment content is supplied; context outside it is withheld. If context is needed, use partial coverage and require human review."
+    if isinstance(content,list):
+        b["input"][0]["content"]+=(
+            " Only the comment content and bounded visual frames are supplied; surrounding context and "
+            "some derived signals are intentionally withheld. Always return partial coverage and require "
+            "human review. Never claim complete coverage for this media assessment."
+        )
+    else:
+        b["input"][0]["content"]+=" Only the comment content is supplied; context outside it is withheld. If context is needed, use partial coverage and require human review."
     return b,restore
+
+
+def restore_result(value,restore,*,media_input):
+    """Restore local correlation IDs and conservatively enforce media review."""
+    value=restore(value)
+    if isinstance(value,dict):
+        if media_input:
+            # Media prompts intentionally omit context and may sample frames.
+            # Downgrade coverage and require a human; never discard an otherwise
+            # valid assessment just because the model omitted these safeguards.
+            value=copy.deepcopy(value)
+            value["coverage"]="partial"
+            value["requires_review"]=True
+        elif value.get("context_required") and (value.get("coverage")!="partial" or value.get("requires_review") is not True):
+            return None
+    return value
 
 class Rejected(ValueError):
     """A confirmed provider rejection; safe to retry only when delay is positive."""
@@ -337,11 +360,8 @@ def run(engine,s,body,approval,reservation_id,*,client_factory=None):
             if units["input_tokens"]+units["cached_input_tokens"]>approval.max_input_tokens or units["output_tokens"]>approval.max_output_tokens:
                 raise ValueError("Usage exceeds local bound")
             try:
-                value=restore(value)
-                if value.get("context_required") and (value.get("coverage")!="partial" or value.get("requires_review") is not True):
-                    value=None
-                if isinstance(projected["input"][1]["content"],list) and (value is not None and (value.get("coverage")!="partial" or value.get("requires_review") is not True)):
-                    value=None
+                value=restore_result(value,restore,
+                    media_input=isinstance(projected["input"][1]["content"],list))
             except (ValueError,TypeError,KeyError,AttributeError):
                 value=None
             return ident,units,value
