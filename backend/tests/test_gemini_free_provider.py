@@ -243,16 +243,39 @@ def test_keyring_rejects_more_than_eighteen_real_content_keys():
 
 
 
-def test_media_results_are_conservatively_downgraded_and_reviewed():
-    original={"comment_id":"opaque","coverage":"complete","requires_review":False,
-        "primary_label":"safe","context_required":False}
+def test_media_safe_result_becomes_reviewable_uncertain_output():
+    from app.ai_media_contract import MediaStageOutput
+    original={"comment_id":str(uuid4()),"content_version":1,"stage":"image","language":"unknown",
+        "primary_label":"safe","labels":["safe"],"severity":"none","explanation":"No harmful content visible.",
+        "coverage":"complete","requires_review":False,"observations":[
+            {"frame_index":0,"observation":"A bowl of food is visible.","visible_text":""}],
+        "uncertainty":"low"}
     restored=g.restore_result(original,lambda value:value,media_input=True)
-    assert restored["coverage"]=="partial"
-    assert restored["requires_review"] is True
-    assert original["coverage"]=="complete" and original["requires_review"] is False
+    validated=MediaStageOutput.model_validate(restored)
+    assert validated.primary_label=="uncertain"
+    assert validated.labels==["uncertain"]
+    assert validated.coverage=="partial" and validated.requires_review is True
+    assert validated.uncertainty=="high"
+    assert original["primary_label"]=="safe" and original["coverage"]=="complete"
 
 
-def test_text_result_context_gate_is_unchanged():
-    original={"comment_id":"opaque","coverage":"complete","requires_review":False,
-        "context_required":True}
-    assert g.restore_result(original,lambda value:value,media_input=False) is None
+def test_context_required_text_result_becomes_reviewable_uncertain_output():
+    from app.ai_text import TextStageOutput
+    original={"comment_id":str(uuid4()),"content_version":1,"stage":"text","language":"en",
+        "primary_label":"safe","labels":["safe"],"severity":"none","explanation":"No harmful text found.",
+        "coverage":"complete","requires_review":False,"target_type":"none","speech_context":"neutral",
+        "uncertainty":"low","context_required":True,"evidence_spans":[]}
+    restored=g.restore_result(original,lambda value:value,media_input=False)
+    validated=TextStageOutput.model_validate(restored)
+    assert validated.primary_label=="uncertain"
+    assert validated.labels==["uncertain"]
+    assert validated.coverage=="partial" and validated.requires_review is True
+    assert validated.uncertainty=="high"
+    assert original["primary_label"]=="safe" and original["coverage"]=="complete"
+
+
+def test_complete_safe_text_result_is_not_changed():
+    original={"comment_id":str(uuid4()),"coverage":"complete","requires_review":False,
+        "primary_label":"safe","labels":["safe"],"severity":"none","context_required":False}
+    restored=g.restore_result(original,lambda value:value,media_input=False)
+    assert restored["primary_label"]=="safe" and restored["coverage"]=="complete"
