@@ -97,10 +97,13 @@ def claim_task(engine,pool,*,lease_seconds=LEASE_SECONDS,workspace_id=None,synth
             """ + paid_guard + """ ORDER BY t.available_at,t.created_at,t.id LIMIT 1 FOR UPDATE OF t SKIP LOCKED"""),{"pool":pool,"workspace":workspace_id,"synthetic_only":synthetic_only,"real_only":real_only,"job":job_id,"task":task_id}).scalar_one_or_none()
         if ident is None:
             return None
-        now=datetime.now(timezone.utc)
+        # PostgreSQL is the single clock authority for durable leases.
+        # Comparing Python host time with Neon time can create leases that are
+        # already expired (or live too long) when local clocks differ.
         row=db.execute(text("""UPDATE processing_tasks SET status='running',lease_owner=:owner,
-            lease_until=:until,attempts=attempts+1 WHERE id=:id RETURNING *"""),
-            {"id":ident,"owner":uuid4().hex,"until":now+timedelta(seconds=lease_seconds)}).mappings().one()
+            lease_until=now()+make_interval(secs=>:seconds),attempts=attempts+1
+            WHERE id=:id RETURNING *"""),
+            {"id":ident,"owner":uuid4().hex,"seconds":lease_seconds}).mappings().one()
         db.commit()
         claimed=dict(row)
     if claimed['attempts']>MAX_ATTEMPTS:
@@ -130,8 +133,11 @@ def _lock_task(db,task_id,owner):
     conn=db.scalar(select(SocialConnection).where(SocialConnection.id==hint["connection_id"]).with_for_update())
     if not _authorized(conn,hint["workspace_id"]):
         return None
-    row=db.execute(text("SELECT * FROM processing_tasks WHERE id=:id FOR UPDATE"),{"id":task_id}).mappings().one_or_none()
-    if row is None or row["status"]!="running" or row["lease_owner"]!=owner or row["lease_until"]<=datetime.now(timezone.utc):
+    row=db.execute(text("""SELECT * FROM processing_tasks
+        WHERE id=:id AND status='running' AND lease_owner=:owner
+          AND lease_until>now() FOR UPDATE"""),
+        {"id":task_id,"owner":owner}).mappings().one_or_none()
+    if row is None:
         return None
     return dict(row)
 
@@ -143,8 +149,13 @@ def renew_task(engine,task_id,owner,*,seconds=LEASE_SECONDS):
         row=_lock_task(db,task_id,owner)
         if row is None:
             return False
-        db.execute(text("UPDATE processing_tasks SET lease_until=:until WHERE id=:id"),
-            {"id":task_id,"until":datetime.now(timezone.utc)+timedelta(seconds=seconds)})
+        changed=db.execute(text("""UPDATE processing_tasks
+            SET lease_until=now()+make_interval(secs=>:seconds)
+            WHERE id=:id AND status='running' AND lease_owner=:owner
+              AND lease_until>now()"""),
+            {"id":task_id,"owner":owner,"seconds":seconds}).rowcount
+        if changed != 1:
+            return False
         db.commit()
         return True
 
