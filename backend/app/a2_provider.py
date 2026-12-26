@@ -19,7 +19,7 @@ from .a1_provider import (key_configured,strict_schema,POLICY_TEXT,send_request,
 from .ai_media_contract import MediaStageOutput,prepare_media_stage,validate_media_output
 from .ai_media_decode import DECODER_VERSION
 from .ai_media_signals import VERSION as SIGNAL_VERSION
-from .ai_results import digest,_identity,commit_result,reuse_result
+from .ai_results import digest,_identity,commit_result,reuse_result,safe_validation_reason
 from .ai_costs import quantities,reserve_call,mark_submitted,release_unsubmitted,mark_ambiguous,settle_usage
 from .media_storage import StorageError,storage_configured
 from .processing_queue import _lock_task,settle_task
@@ -221,5 +221,5 @@ def execute_claimed_media(engine,settings,task_id,owner,*,client_factory=None,st
         return "stale"
     except (ValueError,TypeError,KeyError,AttributeError):
         settle_task(engine,task_id,owner,success=False,retryable=False,
-            reason="AI media result failed schema or evidence validation")
+            reason=safe_validation_reason("media",exc))
         return "invalid_output"
