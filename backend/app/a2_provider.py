@@ -17,7 +17,7 @@ from . import local_provider,gemini_paid_provider,gemini_free_provider
 from .a1_provider import (key_configured,strict_schema,POLICY_TEXT,send_request,
     decode_usage,structured_output)
 from .ai_media_contract import MediaStageOutput,prepare_media_stage,validate_media_output
-from .ai_media_decode import DECODER_VERSION
+from .ai_media_decode import DECODER_VERSION,DecoderUnavailable
 from .ai_media_signals import VERSION as SIGNAL_VERSION
 from .ai_results import digest,_identity,commit_result,reuse_result,safe_validation_reason
 from .ai_costs import quantities,reserve_call,mark_submitted,release_unsubmitted,mark_ambiguous,settle_usage
@@ -166,8 +166,12 @@ def execute_claimed_media(engine,settings,task_id,owner,*,client_factory=None,st
     try:
         kwargs={"storage_factory":storage_factory} if storage_factory is not None else {}
         pair=prepare_media_stage(engine,settings,task_id,owner,**kwargs)
+    except DecoderUnavailable as exc:
+        settle_task(engine,task_id,owner,success=False,retryable=False,reason=str(exc))
+        return "decoder_unavailable"
     except StorageError:
-        settle_task(engine,task_id,owner,success=False,retryable=True)
+        settle_task(engine,task_id,owner,success=False,retryable=True,
+            reason="Media storage or decoding operation failed")
         return "media_retry"
     if pair is None:
         return "blocked"
