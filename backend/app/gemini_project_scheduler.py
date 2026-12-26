@@ -1,7 +1,7 @@
-"""Durable, project-aware scheduling for the local Gemini real-content trial.
+"""Durable key-rotation scheduling for the local Gemini real-content trial.
 
-Only project IDs and one-way API-key fingerprints are stored. API keys remain
-in process memory and are never written to PostgreSQL or logs.
+Only opaque key-slot IDs and one-way API-key fingerprints are stored. API keys
+remain in process memory and are never written to PostgreSQL or logs.
 """
 from datetime import timedelta
 from math import ceil
@@ -16,7 +16,7 @@ def keyring(settings):
     return transport.project_keyring(settings)
 
 
-def _sync_projects(db, entries):
+def _sync_projects(db, entries):  # one durable quota slot per configured API key
     # Clear orphaned leases only after their cost reservation is no longer unresolved.
     db.execute(text("""UPDATE gemini_project_quota g SET active_reservation_id=NULL,updated_at=now()
         FROM ai_cost_reservations r
@@ -39,7 +39,7 @@ def _sync_projects(db, entries):
 
 
 def claim_project(engine, settings, reservation_id):
-    """Claim the least-recently-used eligible project; one active call per project."""
+    """Claim the least-recently-used eligible key; one active call per key."""
     entries = keyring(settings)
     interval = settings.gemini_free_project_min_interval_seconds
     with Session(engine) as db:
@@ -108,7 +108,7 @@ def disable_project(engine, project_id, reservation_id, reason):
 
 
 def project_pool_status(engine, settings):
-    """Return redacted project-pool counts; never return IDs, keys or fingerprints."""
+    """Return redacted key-pool counts; never return IDs, keys or fingerprints."""
     entries = keyring(settings)
     interval = settings.gemini_free_project_min_interval_seconds
     with Session(engine) as db:
