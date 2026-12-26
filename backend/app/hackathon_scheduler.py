@@ -105,7 +105,14 @@ def cycle(engine, settings, cursors, *, page=run_page, worker=process_one, ready
         except ValueError:
             LOG.error("Gemini API keyring configuration is invalid; analysis remains queued")
             pool_state={"available":0}
-        work=(backlog or pending_stage_work)(engine,stages)
+        except Exception:
+            LOG.exception("Gemini key-pool status is unavailable; analysis remains queued")
+            pool_state={"available":0}
+        try:
+            work=(backlog or pending_stage_work)(engine,stages)
+        except Exception:
+            LOG.exception("Gemini task backlog is unavailable; analysis remains queued")
+            work=[]
         pending=[{**item,"remaining":int(item["pending"])} for item in work]
         cursor=0
 
@@ -157,7 +164,8 @@ def cycle(engine, settings, cursors, *, page=run_page, worker=process_one, ready
                     try:
                         current=project_pool_status(engine,settings)
                         refill=min(len(done),current["available"])
-                    except ValueError:
+                    except Exception:
+                        LOG.warning("Gemini key availability could not be refreshed; queued work will retry next cycle")
                         refill=0
                     for _ in range(refill):
                         task=next_stage_job()
