@@ -204,18 +204,31 @@ def project_content(body):
 
 
 def restore_result(value,restore,*,media_input):
-    """Restore local correlation IDs and conservatively enforce media review."""
+    """Restore local correlation IDs and enforce conservative partial-input decisions."""
     value=restore(value)
-    if isinstance(value,dict):
-        if media_input:
-            # Media prompts intentionally omit context and may sample frames.
-            # Downgrade coverage and require a human; never discard an otherwise
-            # valid assessment just because the model omitted these safeguards.
-            value=copy.deepcopy(value)
-            value["coverage"]="partial"
-            value["requires_review"]=True
-        elif value.get("context_required") and (value.get("coverage")!="partial" or value.get("requires_review") is not True):
-            return None
+    if not isinstance(value,dict):
+        return value
+    value=copy.deepcopy(value)
+    context_required=value.get("context_required") is True
+    high_uncertainty=value.get("uncertainty")=="high"
+    if media_input or context_required:
+        # Gemini receives only bounded visual frames / minimized comment context.
+        # Do not let an incomplete input become a complete-coverage assessment.
+        value["coverage"]="partial"
+    if value.get("coverage")=="partial" or high_uncertainty:
+        value["requires_review"]=True
+    if (value.get("coverage")=="partial" or high_uncertainty) and value.get("primary_label")=="safe":
+        # StageOutput intentionally forbids "safe" when coverage is partial.
+        # Preserve the result as an uncertain finding instead of discarding it.
+        value["primary_label"]="uncertain"
+        value["labels"]=["uncertain"]
+        value["severity"]="none"
+        value["explanation"]=(
+            "The supplied input is incomplete or uncertain, so overall safety cannot be established. "
+            "Human review is required."
+        )
+        value["uncertainty"]="high"
+        value["requires_review"]=True
     return value
 
 class Rejected(ValueError):
