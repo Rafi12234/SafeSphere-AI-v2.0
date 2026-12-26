@@ -266,7 +266,7 @@ export function RealAnalysisPanel({
                   />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span>{assessed.toLocaleString()} of {total.toLocaleString()} comments assessed</span>
+                  <span>{assessed.toLocaleString()} of {total.toLocaleString()} comments resolved</span>
                   <span>
                     {totals?.needsReview
                       ? totals.needsReview.toLocaleString() + " need human review"
