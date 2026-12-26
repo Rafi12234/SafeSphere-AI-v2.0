@@ -276,7 +276,7 @@ def execute_claimed_text(engine,settings,task_id,owner,*,client_factory=None):
         if commit_result(engine,identity,owner,output,cost_event_id=event,escalation=escalation):
             return "completed"
         return "stale"
-    except (ValueError,TypeError,KeyError,AttributeError):
+    except (ValueError,TypeError,KeyError,AttributeError) as exc:
         settle_task(engine,task_id,owner,success=False,retryable=False,
             reason=safe_validation_reason("text",exc))
         return "invalid_output"
