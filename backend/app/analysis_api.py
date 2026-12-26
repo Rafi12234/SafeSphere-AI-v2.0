@@ -138,15 +138,21 @@ def run_status(job_id:UUID,request:Request,db:SessionDep):
             gemini_projects=project_pool_status(get_engine(),settings)
         except ValueError:
             free_hold="Gemini API key list is invalid. Check GEMINI_API_KEY or GEMINI_API_KEYS."
+        except Exception:
+            free_hold="Gemini key availability could not be checked; queued analysis will resume automatically."
         if not free_hold and gemini_projects and gemini_projects["available"] == 0:
-            if gemini_projects["busy"]:
-                free_hold="All available Gemini API keys are busy. Waiting for a key to become available."
-            elif gemini_projects["cooling_down"]:
+            busy=gemini_projects["busy"]
+            cooling=gemini_projects["cooling_down"]
+            disabled=gemini_projects["disabled"]
+            if busy and not cooling and not disabled:
+                free_hold=f"All {gemini_projects['configured']} Gemini API keys are busy. Waiting for a key to become available."
+            elif busy or cooling:
+                free_hold=f"No Gemini API key is ready ({busy} busy, {cooling} in provider quota cooldown)."
                 seconds=gemini_projects["next_available_seconds"]
-                free_hold=("Gemini API keys are in provider quota cooldown"
-                           + (f". Next key available in about {seconds} seconds." if seconds is not None else "."))
-            elif gemini_projects["disabled"]:
-                free_hold="All configured Gemini API keys are disabled. Check their API access."
+                if seconds is not None and cooling:
+                    free_hold+=f" Next key available in about {seconds} seconds."
+            elif disabled:
+                free_hold="All configured Gemini API keys are disabled or have lost project access."
             else:
                 free_hold="No Gemini API key is currently available."
     return {"job_id":str(job_id),"status":run["status"],"progress":progress,"free_trial":free_trial,"free_hold":free_hold,
