@@ -220,5 +220,6 @@ def execute_claimed_media(engine,settings,task_id,owner,*,client_factory=None,st
             return "completed"
         return "stale"
     except (ValueError,TypeError,KeyError,AttributeError):
-        settle_task(engine,task_id,owner,success=False,retryable=False)
+        settle_task(engine,task_id,owner,success=False,retryable=False,
+            reason="AI media result failed schema or evidence validation")
         return "invalid_output"
