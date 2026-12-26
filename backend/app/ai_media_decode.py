@@ -15,6 +15,12 @@ from .media_storage import StorageError
 from .ai_results import digest
 
 DECODER_VERSION="ss019-pillow13-ffmpeg-portable-v2"
+
+
+class DecoderUnavailable(StorageError):
+    """A required local decoder executable is missing; retrying cannot help."""
+
+
 MAX_FRAMES=16
 MAX_FRAME_BYTES=512_000
 MAX_AUDIO_BYTES=1_000_000
@@ -46,7 +52,7 @@ def decode(source,stream):
     if not valid_source(source):
         raise StorageError("Unsupported decoder source")
     if source.kind=="video" and (not shutil.which("ffmpeg") or not shutil.which("ffprobe")):
-        raise StorageError("FFmpeg and FFprobe must be installed and available on PATH for video analysis")
+        raise DecoderUnavailable("FFmpeg and FFprobe must be installed and available on PATH for video analysis")
     with tempfile.TemporaryDirectory(prefix="safesphere-a2-") as name:
         root=Path(name)
         hasher=hashlib.sha256()
