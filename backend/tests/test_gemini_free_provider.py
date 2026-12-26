@@ -9,7 +9,7 @@ def settings():
     return apply_profile(Settings(_env_file=None,database_url="postgresql://fixture",jwt_secret="x"*32,
         safesphere_profile="hackathon",ai_real_provider="gemini_free",gemini_free_real_content_enabled=True,
         gemini_api_key="A"*32+","+"B"*32,
-        gemini_project_ids="project-one,project-two",gemini_free_project_min_interval_seconds=4,ai_a2_decoder_isolation_approved=True,
+        gemini_free_project_min_interval_seconds=4,ai_a2_decoder_isolation_approved=True,
         gemini_model="gemini-test",gemini_expected_model_version="gemini-test-001"))
 
 def test_free_profile_and_real_comment_projection(monkeypatch):
@@ -65,17 +65,20 @@ def test_real_media_projection_preserves_only_frame_payload(stage):
 
 
 def test_real_content_provider_accepts_current_ai_studio_auth_key():
-    s=settings().model_copy(update={"gemini_api_key":"AQ."+"A"*50,"gemini_project_ids":""})
+    s=settings().model_copy(update={"gemini_api_key":"AQ."+"A"*50})
     assert g.enabled(s)
 
 
-def test_project_keyring_requires_distinct_explicit_project_ids():
+def test_keyring_builds_stable_internal_slots_without_project_ids():
     s=settings()
-    assert g.project_keyring(s)==(("project-one","A"*32),("project-two","B"*32))
-    with pytest.raises(g.Blocked):
-        g.project_keyring(s.model_copy(update={"gemini_project_ids":"project-one,project-one"}))
-    with pytest.raises(g.Blocked):
-        g.project_keyring(s.model_copy(update={"gemini_project_ids":""}))
+    slots=g.project_keyring(s)
+    assert [key for _,key in slots]==["A"*32,"B"*32]
+    assert len({slot for slot,_ in slots})==2
+    assert all(slot.startswith("key-") and len(slot)==24 for slot,_ in slots)
+    assert g.project_keyring(s)==slots
+    # A single key also works; no project-ID environment variable is needed.
+    single=s.model_copy(update={"gemini_api_key":"AQ."+"A"*50})
+    assert [key for _,key in g.project_keyring(single)]==["AQ."+"A"*50]
 
 
 def test_rejected_reads_google_retry_info_without_a_retry_after_header():
