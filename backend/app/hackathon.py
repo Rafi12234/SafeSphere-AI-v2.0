@@ -48,14 +48,9 @@ def check():
         raise SystemExit("Set SAFESPHERE_PROFILE=hackathon in backend/.env")
     try:
         require_facebook_setup(s)
-        from .gemini_demo_transport import keys,project_keyring
+        from .gemini_demo_transport import keys
         from .gemini_paid_provider import enabled as paid_enabled
         from .gemini_free_provider import enabled as free_enabled
-        if s.ai_real_provider == "gemini_free":
-            try:
-                project_keyring(s)
-            except ValueError as exc:
-                raise SystemExit(str(exc)) from None
         if not report_storage_configured(s):
             raise SystemExit("Configure private Cloudinary credentials (or the documented text-only local PDF store)")
         provider_ready = (
