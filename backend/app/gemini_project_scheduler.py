@@ -16,26 +16,28 @@ def keyring(settings):
     return transport.project_keyring(settings)
 
 
-def _sync_projects(db, entries):  # one durable quota slot per configured API key
-    # Clear orphaned leases only after their cost reservation is no longer unresolved.
-    db.execute(text("""UPDATE gemini_project_quota g SET active_reservation_id=NULL,updated_at=now()
-        FROM ai_cost_reservations r
-        WHERE g.active_reservation_id=r.id AND r.status NOT IN ('submitted','ambiguous')"""))
-    for project_id, api_key in entries:
-        from hashlib import sha256
-        fingerprint = sha256(api_key.encode("utf-8")).hexdigest()
+def _sync_projects(db, entries):
+    """Register only missing slots; never upsert every key on every poll."""
+    from hashlib import sha256
+    ids = [project_id for project_id, _ in entries]
+    existing = set(db.execute(text("""SELECT project_id FROM gemini_project_quota
+        WHERE project_id = ANY(:ids)"""), {"ids": ids}).scalars())
+    for project_id, api_key in sorted(entries):
+        if project_id in existing:
+            continue
         db.execute(text("""INSERT INTO gemini_project_quota(project_id,key_fingerprint)
-            VALUES(:project_id,:fingerprint)
-            ON CONFLICT(project_id) DO UPDATE SET
-              disabled_reason=CASE
-                WHEN gemini_project_quota.key_fingerprint IS DISTINCT FROM EXCLUDED.key_fingerprint
-                THEN NULL ELSE gemini_project_quota.disabled_reason END,
-              cooldown_until=CASE
-                WHEN gemini_project_quota.key_fingerprint IS DISTINCT FROM EXCLUDED.key_fingerprint
-                THEN NULL ELSE gemini_project_quota.cooldown_until END,
-              key_fingerprint=EXCLUDED.key_fingerprint,updated_at=now()
-            WHERE gemini_project_quota.key_fingerprint IS DISTINCT FROM EXCLUDED.key_fingerprint"""),
-            {"project_id": project_id, "fingerprint": fingerprint})
+            VALUES(:project_id,:fingerprint) ON CONFLICT(project_id) DO NOTHING"""),
+            {"project_id": project_id, "fingerprint": sha256(api_key.encode("utf-8")).hexdigest()})
+    # Only reclaim settled reservations. Skip rows currently held by another
+    # dispatcher instead of blocking every other key and the API.
+    db.execute(text("""WITH stale AS (
+        SELECT g.project_id FROM gemini_project_quota g
+        JOIN ai_cost_reservations r ON g.active_reservation_id=r.id
+        WHERE g.project_id = ANY(:ids) AND r.status NOT IN ('submitted','ambiguous')
+        FOR UPDATE OF g SKIP LOCKED
+    )
+    UPDATE gemini_project_quota g SET active_reservation_id=NULL,updated_at=now()
+    FROM stale WHERE g.project_id=stale.project_id"""), {"ids": ids})
 
 
 def claim_project(engine, settings, reservation_id):
@@ -111,13 +113,18 @@ def project_pool_status(engine, settings):
     """Return redacted key-pool counts; never return IDs, keys or fingerprints."""
     entries = keyring(settings)
     interval = settings.gemini_free_project_min_interval_seconds
+    # This function is also called from the UI's status endpoint. It must
+    # remain strictly read-only, even on the first poll. Unregistered keys
+    # are available for registration by the dispatcher when first claimed.
     with Session(engine) as db:
-        _sync_projects(db, entries)
-        rows = db.execute(text("""SELECT project_id,active_reservation_id,disabled_reason,
-                cooldown_until,last_started_at,now() AS server_now
-            FROM gemini_project_quota WHERE project_id = ANY(:project_ids)"""),
+        rows = db.execute(text("""SELECT k.project_id,
+                CASE WHEN r.status IN ('submitted','ambiguous')
+                    THEN g.active_reservation_id ELSE NULL END AS active_reservation_id,
+                g.disabled_reason,g.cooldown_until,g.last_started_at,now() AS server_now
+            FROM unnest(CAST(:project_ids AS text[])) AS k(project_id)
+            LEFT JOIN gemini_project_quota g ON g.project_id=k.project_id
+            LEFT JOIN ai_cost_reservations r ON r.id=g.active_reservation_id"""),
             {"project_ids": [project_id for project_id, _ in entries]}).mappings().all()
-        db.commit()
 
     now = rows[0]["server_now"] if rows else None
     available = busy = cooling = disabled = 0
