@@ -85,3 +85,67 @@ def test_rejected_reads_google_retry_info_without_a_retry_after_header():
     rejection=g.Rejected(403,error_body={"error":{"status":"RESOURCE_EXHAUSTED","details":[
         {"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"23.5s"}]}})
     assert rejection.retryable and rejection.delay==24 and not rejection.disable_project
+
+
+def test_key_pool_status_never_writes_or_locks_rows(monkeypatch):
+    from datetime import datetime, timezone
+    from app import gemini_project_scheduler as scheduler
+
+    s = settings()
+    slots = scheduler.keyring(s)
+    now = datetime.now(timezone.utc)
+    calls = []
+
+    class ReadOnlySession:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def execute(self, statement, params):
+            sql = str(statement).lower()
+            calls.append(sql)
+            assert sql.lstrip().startswith("select")
+            assert not any(word in sql for word in ("insert ", "update ", "delete ", "for update"))
+            assert params["project_ids"] == [slot for slot, _ in slots]
+            return self
+
+        def mappings(self):
+            return self
+
+        def all(self):
+            return [
+                {"project_id": slot, "active_reservation_id": None,
+                 "disabled_reason": None, "cooldown_until": None,
+                 "last_started_at": None, "server_now": now}
+                for slot, _ in slots
+            ]
+
+    monkeypatch.setattr(scheduler, "Session", lambda engine: ReadOnlySession())
+    assert scheduler.project_pool_status(object(), s) == {
+        "configured": 2, "available": 2, "busy": 0,
+        "cooling_down": 0, "disabled": 0, "next_available_seconds": None,
+    }
+    assert len(calls) == 1
+
+
+def test_registered_keys_are_not_upserted_by_dispatcher():
+    from app import gemini_project_scheduler as scheduler
+
+    entries = scheduler.keyring(settings())
+    calls = []
+
+    class ExistingSlots:
+        def execute(self, statement, params):
+            sql = str(statement).lower()
+            calls.append(sql)
+            assert "insert into" not in sql
+            return self
+
+        def scalars(self):
+            return [slot for slot, _ in entries]
+
+    scheduler._sync_projects(ExistingSlots(), entries)
+    assert len(calls) == 2
+    assert "skip locked" in calls[1]
