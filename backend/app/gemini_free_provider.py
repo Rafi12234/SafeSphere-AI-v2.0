@@ -360,7 +360,7 @@ def run(engine,s,body,approval,reservation_id,*,client_factory=None):
         state={}
     configured=state.get("configured",project_count)
     if configured and state.get("disabled",0)>=configured:
-        raise Rejected(403,invalid_key=True,reason="All configured Gemini API keys are disabled")
+        raise Rejected(403,invalid_key=True,reason="All configured Gemini API keys are disabled or have lost project access")
     if last_rejection and last_rejection.retryable:
         raise Rejected(429,retry_after=str(last_rejection.delay),
             reason="All eligible Gemini projects reached quota; the task is queued for retry")
@@ -370,5 +370,5 @@ def run(engine,s,body,approval,reservation_id,*,client_factory=None):
     if state.get("busy",0) or state.get("cooling_down",0):
         raise Rejected(429,retry_after="1",reason="All Gemini API keys are busy or cooling down")
     if last_rejection and last_rejection.disable_project:
-        raise Rejected(403,invalid_key=True,reason="No usable Gemini API key remains")
+        raise Rejected(403,invalid_key=True,reason="No usable Gemini API key or project access remains")
     raise Rejected(429,retry_after="1",reason="No Gemini API key is currently available")

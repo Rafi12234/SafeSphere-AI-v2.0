@@ -107,31 +107,34 @@ def cycle(engine, settings, cursors, *, page=run_page, worker=process_one, ready
             pool_state={"available":0}
         work=(backlog or pending_stage_work)(engine,stages)
         pending=[{**item,"remaining":int(item["pending"])} for item in work]
-        dispatch_limit=min(pool_state["available"],sum(item["remaining"] for item in pending))
-        stage_jobs=[]
-        # Round-robin across jobs and modality queues, then fill remaining
-        # slots from any queue with work. Repeated job/stage entries are safe:
-        # claim locks serialize only the short candidate+lease operation.
-        while len(stage_jobs)<dispatch_limit:
-            added=False
-            for item in pending:
-                if item["remaining"]<=0:
-                    continue
-                stage_jobs.append((item["pool"],item["workspace_id"],item["job_id"]))
-                item["remaining"]-=1
-                added=True
-                if len(stage_jobs)>=dispatch_limit:
-                    break
-            if not added:
-                break
-        if stage_jobs:
-            cursors["_stage_offset"]=(allowed.index(stage_jobs[-1][0])+1)%len(allowed)
-            with ThreadPoolExecutor(max_workers=len(stage_jobs),thread_name_prefix="safesphere-gemini") as executor:
-                futures={executor.submit(worker,engine,settings,w,j,pool):pool
-                         for pool,w,j in stage_jobs}
-                pending_futures=set(futures)
-                while pending_futures:
-                    done,pending_futures=wait(pending_futures,timeout=15,return_when=FIRST_COMPLETED)
+        cursor=0
+
+        def next_stage_job():
+            nonlocal cursor
+            if not pending:
+                return None
+            for _ in range(len(pending)):
+                item=pending[cursor]
+                cursor=(cursor+1)%len(pending)
+                if item["remaining"]>0:
+                    item["remaining"]-=1
+                    return item["pool"],item["workspace_id"],item["job_id"]
+            return None
+
+        initial=min(pool_state["available"],sum(item["remaining"] for item in pending))
+        if initial:
+            with ThreadPoolExecutor(max_workers=initial,thread_name_prefix="safesphere-gemini") as executor:
+                futures={}
+                for _ in range(initial):
+                    task=next_stage_job()
+                    if task is None:
+                        break
+                    pool,w,j=task
+                    futures[executor.submit(worker,engine,settings,w,j,pool)]=pool
+                    cursors["_stage_offset"]=(allowed.index(pool)+1)%len(allowed)
+
+                while futures:
+                    done,_=wait(set(futures),timeout=15,return_when=FIRST_COMPLETED)
                     if not done:
                         try:
                             from .ops import heartbeat
@@ -140,13 +143,29 @@ def cycle(engine, settings, cursors, *, page=run_page, worker=process_one, ready
                             LOG.warning("Scheduler heartbeat refresh failed during Gemini analysis")
                         continue
                     for future in done:
-                        pool=futures[future]
+                        pool=futures.pop(future)
                         try:
                             result=future.result()
                         except Exception:
                             LOG.exception("Gemini analysis stage %s failed; it will be retried",pool)
                             result="error"
                         counts[result]=counts.get(result,0)+1
+
+                    # Refill only slots freed by completed workers and confirmed
+                    # available by PostgreSQL. This dispatches the next comment
+                    # as soon as a key is free, without oversubscribing busy keys.
+                    try:
+                        current=project_pool_status(engine,settings)
+                        refill=min(len(done),current["available"])
+                    except ValueError:
+                        refill=0
+                    for _ in range(refill):
+                        task=next_stage_job()
+                        if task is None:
+                            break
+                        pool,w,j=task
+                        futures[executor.submit(worker,engine,settings,w,j,pool)]=pool
+                        cursors["_stage_offset"]=(allowed.index(pool)+1)%len(allowed)
                     try:
                         from .ops import heartbeat
                         heartbeat(engine,settings,"hackathon_scheduler")

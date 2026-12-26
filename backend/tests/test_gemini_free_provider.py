@@ -233,3 +233,10 @@ def test_keyring_accepts_eighteen_independent_projects():
     slots=g.project_keyring(s)
     assert len(slots)==18
     assert len({slot for slot,_ in slots})==18
+
+
+
+def test_keyring_rejects_more_than_eighteen_real_content_keys():
+    s=settings().model_copy(update={"gemini_api_key":",".join("K"*20+str(i).zfill(4) for i in range(19))})
+    with pytest.raises(ValueError,match="18"):
+        g.project_keyring(s)

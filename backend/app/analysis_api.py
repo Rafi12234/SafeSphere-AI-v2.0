@@ -143,7 +143,7 @@ def run_status(job_id:UUID,request:Request,db:SessionDep):
                 free_hold="All available Gemini API keys are busy. Waiting for a key to become available."
             elif gemini_projects["cooling_down"]:
                 seconds=gemini_projects["next_available_seconds"]
-                free_hold=("Gemini API keys are temporarily cooling down after provider quota responses"
+                free_hold=("Gemini API keys are in provider quota cooldown"
                            + (f". Next key available in about {seconds} seconds." if seconds is not None else "."))
             elif gemini_projects["disabled"]:
                 free_hold="All configured Gemini API keys are disabled. Check their API access."

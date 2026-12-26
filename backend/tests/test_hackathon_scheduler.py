@@ -162,3 +162,62 @@ def test_free_scheduler_dispatches_nothing_when_all_projects_are_busy(monkeypatc
     assert order==["history","fresh","fusion"]
     assert not any(pool in STAGES for pool in order)
     assert counts=={"completed":3}
+
+
+
+def test_free_scheduler_refills_a_freed_key_before_other_requests_finish(monkeypatch):
+    from app import gemini_project_scheduler
+    settings=SimpleNamespace(safesphere_profile="hackathon",ai_real_provider="gemini_free",
+        gemini_free_text_only=False)
+    status_calls=0
+    def status(*a):
+        nonlocal status_calls
+        status_calls+=1
+        if status_calls==1:
+            return {"available":18,"configured":18,"busy":0,"cooling_down":0,"disabled":0,"next_available_seconds":None}
+        return {"available":1,"configured":18,"busy":17,"cooling_down":0,"disabled":0,"next_available_seconds":None}
+    monkeypatch.setattr(gemini_project_scheduler,"project_pool_status",status)
+    lock=threading.Lock()
+    barrier=threading.Barrier(18)
+    release=threading.Event()
+    refill_started=threading.Event()
+    started=0
+    active=0
+    maximum=0
+    order=[]
+    def page(engine,after,limit):
+        return [("workspace","job")] if after is None else []
+    def backlog(engine,stages):
+        return [{"pool":"text","workspace_id":"workspace","job_id":"job","pending":19}]
+    def worker(engine,settings,workspace,job,pool):
+        nonlocal started,active,maximum
+        if pool in STAGES:
+            with lock:
+                index=started
+                started+=1
+                active+=1
+                maximum=max(maximum,active)
+            if index<18:
+                barrier.wait(timeout=5)
+                if index==0:
+                    with lock:
+                        active-=1
+                    return "completed"
+                release.wait(timeout=5)
+            else:
+                refill_started.set()
+                release.set()
+            with lock:
+                active-=1
+        order.append(pool)
+        return "completed"
+    result=[]
+    thread=threading.Thread(target=lambda:result.append(cycle(None,settings,{},page=page,
+        worker=worker,backlog=backlog,ready=lambda *a:pytest.fail("Paid provider gate used for free Gemini"))))
+    thread.start()
+    assert refill_started.wait(timeout=8), "19th task was not dispatched when one key became free"
+    release.set()
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    assert started==19 and maximum==18 and active==0
+    assert result==[{"completed":22}]

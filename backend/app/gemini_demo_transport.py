@@ -41,9 +41,12 @@ def project_keyring(s):
     independent project; a one-way key fingerprint identifies its local slot.
     Raw credentials stay in memory and are never written to the database.
     """
+    values=keys(s)
+    if len(values)>18:
+        raise Blocked("At most 18 independent Gemini API keys are supported")
     return tuple(
         ("key-" + sha256(value.encode("utf-8")).hexdigest()[:20], value)
-        for value in keys(s)
+        for value in values
     )
 
 def configured(s):
