@@ -167,7 +167,7 @@ def test_selective_trial_through_private_pdf(monkeypatch,tmp_path):
             assert db.execute(text("""UPDATE processing_tasks SET available_at=now()
                 WHERE workspace_id=:w AND status='retry' AND available_at>now()+interval '70 seconds'"""),{"w":w}).rowcount==1
             db.execute(text("""UPDATE gemini_project_quota SET cooldown_until=now(),
-                last_started_at=now()-interval '10 seconds' WHERE project_id='single-project'"""))
+                last_started_at=now()-interval '10 seconds' WHERE project_id LIKE 'key-%'"""))
             db.commit()
         assert classify(handler)=="completed" and len(sent)==2
         assert client.get(run+"/comments/"+choices["c2"]["comment_id"]).json()["outcome"]=="excluded"
@@ -195,7 +195,7 @@ def test_selective_trial_through_private_pdf(monkeypatch,tmp_path):
         assert real_run.process_one(engine,s,w,job,"history")=="fetched"
         with Session(engine) as db:
             db.execute(text("""UPDATE gemini_project_quota SET last_started_at=now()-interval '10 seconds'
-                WHERE project_id='single-project'"""))
+                WHERE project_id LIKE 'key-%'"""))
             db.commit()
         def safe_handler(req):
             data=json.loads(json.loads(req.content)["contents"][0]["parts"][0]["text"])
