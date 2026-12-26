@@ -81,10 +81,9 @@ class Settings(BaseSettings):
     # Unpaid Gemini defaults to authored diagnostics. Real-content trials require separate opt-in.
     gemini_free_real_content_enabled: bool = False
     gemini_free_text_only: bool = False
-    gemini_free_max_requests_per_day: int = Field(default=20,ge=1,le=100000)  # Global cap across configured projects.
+    gemini_free_max_requests_per_day: int = Field(default=20,ge=1,le=100000)  # Global cap across configured API keys.
     gemini_free_project_min_interval_seconds: int = Field(default=4,ge=1,le=3600)
     gemini_free_max_concurrent_projects: int = Field(default=4,ge=1,le=16)
-    gemini_project_ids: str = ""  # Comma-separated, same order as GEMINI_API_KEY; one distinct project ID per key.
     gemini_paid_api_key: str = Field(default="",repr=False,exclude=True)
     gemini_paid_min_interval_seconds: int = Field(default=6,ge=1,le=3600)
     gemini_paid_project_confirmed: bool = False  # Operator verifies billing and provider terms.
@@ -135,7 +134,7 @@ def apply_profile(settings: Settings) -> Settings:
     keep={"safesphere_profile","database_url","jwt_secret","facebook_app_id","facebook_app_secret",
           "facebook_config_id","facebook_token_encryption_key","facebook_graph_version",
           "cloudinary_cloud_name","cloudinary_api_key","cloudinary_api_secret","gemini_api_key",
-          "gemini_project_ids","gemini_free_project_min_interval_seconds","gemini_free_max_concurrent_projects",
+          "gemini_free_project_min_interval_seconds","gemini_free_max_concurrent_projects",
           "smtp_email","smtp_app_password","cybercrime_email"}
     defaults={name:field.get_default(call_default_factory=True) for name,field in Settings.model_fields.items() if name not in keep}
     paid = settings.gemini_paid_project_confirmed and settings.ai_real_provider=="gemini_paid"
