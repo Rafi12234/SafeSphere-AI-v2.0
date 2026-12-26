@@ -7,7 +7,7 @@ import subprocess
 import pytest
 from PIL import Image
 from app.ai_media_input import MediaSource
-from app.ai_media_decode import decode
+from app.ai_media_decode import decode,DecoderUnavailable
 from app.media_storage import object_key,StorageError
 
 def source(kind,mime,data):
@@ -50,3 +50,11 @@ def test_video_sampling_and_audio(tmp_path):
     out=decode(source("video","video/mp4",data),BytesIO(data))
     assert out.coverage=="partial" and 1<=len(out.frames)<=16
     assert out.audio_status=="extracted" and out.audio_wav.startswith(b"RIFF")
+
+
+
+def test_video_without_ffmpeg_is_a_clear_nonretryable_prerequisite(monkeypatch):
+    monkeypatch.setattr("app.ai_media_decode.shutil.which",lambda name:None)
+    data=b"not-decoded-because-prerequisite-is-checked-first"
+    with pytest.raises(DecoderUnavailable,match="FFmpeg and FFprobe"):
+        decode(source("video","video/mp4",data),BytesIO(data))
